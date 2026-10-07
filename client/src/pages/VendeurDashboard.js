@@ -3,14 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { auth, db } from '../firebase';
 import {
   doc, getDoc, collection, query, where,
-  onSnapshot, serverTimestamp, writeBatch, increment, addDoc, updateDoc
+  onSnapshot, serverTimestamp, writeBatch, increment, addDoc
 } from 'firebase/firestore';
 import { uploadToCloudinary } from '../utils/cloudinary';
 import { signOut } from 'firebase/auth';
 import {
   Package, Plus, ShoppingBag, LogOut, Loader2, X,
-  ChevronRight, User, Search, Coins, MessageSquare, ExternalLink,
-  ShieldCheck, ShieldAlert
+  ChevronRight, User, Search, Coins, MessageSquare, ExternalLink
 } from 'lucide-react';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -103,135 +102,6 @@ const FormField = ({ label, children }) => (
   </div>
 );
 
-// ── Modal de Vérification CNI / Pièce d'identité via IA ─────────────────────────
-function CniVerificationModal({ user, onSuccess, onClose }) {
-  const [file, setFile] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
-  const expectedName = (
-    user?.nomBoutique || 
-    user?.enseigne || 
-    `${user?.prenom || ''} ${user?.nom || user?.nomComplet || ''}`
-  ).trim();
-
-  const convertToBase64 = (file) => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.readAsDataURL(file);
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = (err) => reject(err);
-    });
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!file) {
-      setError("Veuillez sélectionner une image nette de votre pièce d'identité.");
-      return;
-    }
-
-    setLoading(true);
-    setError('');
-
-    try {
-      const imageBase64 = await convertToBase64(file);
-
-      const response = await fetch('/api/verify-cni', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64,
-          expectedName,
-        }),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok || !data.ok) {
-        const message = data.reasons && data.reasons.length > 0 
-          ? data.reasons.join(' ') 
-          : (data.error || "Échec de la vérification.");
-        setError(message);
-      } else {
-        toast.success("Pièce d'identité certifiée avec succès !");
-        if (onSuccess) onSuccess(data);
-      }
-    } catch (err) {
-      setError("Erreur lors de la communication avec le serveur de vérification.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  return (
-    <div className="m-modal-fs fade-in" style={{ zIndex: 1200, background: 'rgba(15, 23, 42, 0.75)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
-      <div style={{ background: '#ffffff', borderRadius: 20, maxWidth: 440, width: '100%', padding: 24, boxShadow: '0 20px 25px -5px rgba(0,0,0,0.2)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-          <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: '#0f172a' }}>Verification CNI / Identité</h3>
-          <button type="button" onClick={onClose} style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: '#64748b' }}>
-            <X size={20}/>
-          </button>
-        </div>
-
-        <p style={{ fontSize: 13, color: '#64748b', marginBottom: 16, lineHeight: 1.4 }}>
-          Nom attendu sur le document : <strong style={{ color: '#0f172a' }}>{expectedName || 'Non spécifié'}</strong>
-        </p>
-
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#475569', marginBottom: 6 }}>
-              Photo recto de la pièce d'identité (CNI / Passeport / Attestation)
-            </label>
-            <input
-              type="file"
-              accept="image/*"
-              onChange={(e) => {
-                if (e.target.files?.[0]) {
-                  setFile(e.target.files[0]);
-                  setError('');
-                }
-              }}
-              style={{
-                width: '100%',
-                fontSize: 12,
-                padding: '10px',
-                border: '1px solid #cbd5e1',
-                borderRadius: 10,
-                background: '#f8fafc'
-              }}
-            />
-          </div>
-
-          {error && (
-            <div style={{ padding: 10, background: '#fef2f2', border: '1px solid #fecaca', color: '#dc2626', borderRadius: 10, fontSize: 12 }}>
-              ⚠️ {error}
-            </div>
-          )}
-
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 10 }}>
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={loading}
-              style={{ padding: '10px 16px', borderRadius: 10, border: '1px solid #cbd5e1', background: '#fff', color: '#475569', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}
-            >
-              Annuler
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              style={{ padding: '10px 16px', borderRadius: 10, border: 'none', background: '#6d28d9', color: '#fff', fontWeight: 700, fontSize: 13, cursor: loading ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}
-            >
-              {loading ? <><Loader2 className="animate-spin" size={16}/> Vérification IA...</> : 'Soumettre et vérifier'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
-}
-
 // ── Dashboard Principal ────────────────────────────────────────────────────────
 export default function VendeurDashboard() {
   const navigate = useNavigate();
@@ -244,7 +114,6 @@ export default function VendeurDashboard() {
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [showRechargeModal, setShowRechargeModal] = useState(false);
-  const [showCniModal, setShowCniModal] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedOrderId, setSelectedOrderId] = useState(null);
@@ -272,9 +141,6 @@ export default function VendeurDashboard() {
           logo:         uData?.photoURL    || uData?.logo    || DEFAULT_LOGO,
           telephone:    uData?.telephone   || '',
           jetons:       uData?.jetons      || 0, 
-          cniVerified:  Boolean(uData?.cniVerified),
-          cniFullName:  uData?.cniFullName || '',
-          cniNumber:    uData?.cniNumber   || '',
         });
 
         unsubP = onSnapshot(
@@ -336,26 +202,6 @@ export default function VendeurDashboard() {
     };
   }, [navigate]);
 
-  const handleCniSuccess = async (cniData) => {
-    if (!userProfile?.id) return;
-    try {
-      const userRef = doc(db, 'users', userProfile.id);
-      const updatePayload = {
-        cniVerified: true,
-        cniFullName: cniData.fullName || '',
-        cniNumber: cniData.cniNumber || '',
-        cniVerifiedAt: serverTimestamp(),
-      };
-
-      await updateDoc(userRef, updatePayload);
-      setUserProfile(prev => ({ ...prev, ...updatePayload, cniVerified: true }));
-      setShowCniModal(false);
-    } catch (err) {
-      console.error("Erreur mise à jour Firestore CNI:", err);
-      toast.error("Erreur lors de la mise à jour de la certification sur votre profil.");
-    }
-  };
-
   const pendingCount = useMemo(() =>
     orders.filter(o => 
       [
@@ -399,12 +245,6 @@ export default function VendeurDashboard() {
                   <button 
                     className="m-add-fab" 
                     onClick={() => { 
-                      if (!userProfile?.cniVerified) {
-                        toast.warn("Veuillez d'abord certifier votre pièce d'identité dans votre profil pour ajouter des produits.");
-                        setActiveTab('profil');
-                        setShowCniModal(true);
-                        return;
-                      }
                       if (products.length >= 5 && (userProfile?.jetons || 0) < 100) {
                         toast.error("Limite de 5 produits gratuits atteinte. Rechargez votre compte jetons (100 F requis pour ce produit).");
                         setShowRechargeModal(true);
@@ -449,7 +289,6 @@ export default function VendeurDashboard() {
                 user={userProfile} 
                 stats={stats} 
                 onOpenRecharge={() => setShowRechargeModal(true)} 
-                onOpenCniModal={() => setShowCniModal(true)}
               />
             )}
           </>
@@ -504,14 +343,6 @@ export default function VendeurDashboard() {
         <RechargeModal 
           user={userProfile} 
           onClose={() => setShowRechargeModal(false)} 
-        />
-      )}
-
-      {showCniModal && (
-        <CniVerificationModal
-          user={userProfile}
-          onSuccess={handleCniSuccess}
-          onClose={() => setShowCniModal(false)}
         />
       )}
     </div>
@@ -1003,8 +834,8 @@ function OrdersView({ orders, completedOrders, onOrderClick }) {
   );
 }
 
-// ── Vue du Profil (avec bloc de certification CNI) ──────────────────────────
-function ProfileView({ user, stats, onOpenRecharge, onOpenCniModal }) {
+// ── Vue du Profil ────────────────────────────────────────────────────────────
+function ProfileView({ user, stats, onOpenRecharge }) {
   const boutiqueNom = user?.nomBoutique || user?.enseigne || user?.nomComplet;
   const boutiqueLogo = user?.photoURL || user?.logo || DEFAULT_LOGO;
 
@@ -1020,54 +851,6 @@ function ProfileView({ user, stats, onOpenRecharge, onOpenCniModal }) {
           {boutiqueNom && <h3 style={{ margin: 0, fontSize: 18 }}>{boutiqueNom}</h3>}
           {user?.telephone && <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>📱 {hashPhoneNumber(user.telephone)}</p>}
         </div>
-      </div>
-
-      {/* Bloc certification d'identité CNI */}
-      <div style={{ 
-        borderRadius: 16, 
-        padding: 16, 
-        marginBottom: 20, 
-        background: user?.cniVerified ? '#f0fdf4' : '#fffbeb',
-        border: user?.cniVerified ? '1px solid #bbf7d0' : '1px solid #fef3c7',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between'
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          {user?.cniVerified ? (
-            <ShieldCheck size={28} color="#16a34a" />
-          ) : (
-            <ShieldAlert size={28} color="#d97706" />
-          )}
-          <div>
-            <h4 style={{ margin: 0, fontSize: 14, fontWeight: 700, color: user?.cniVerified ? '#15803d' : '#b45309' }}>
-              {user?.cniVerified ? 'Identité Certifiée' : 'Compte Non Vérifié'}
-            </h4>
-            <p style={{ margin: '2px 0 0', fontSize: 11, color: '#64748b' }}>
-              {user?.cniVerified 
-                ? `CNI validée (${user.cniFullName || 'Nom certifié'})` 
-                : 'Veuillez faire vérifier votre CNI pour débloquer toutes les fonctionnalités.'}
-            </p>
-          </div>
-        </div>
-
-        {!user?.cniVerified && (
-          <button
-            onClick={onOpenCniModal}
-            style={{
-              padding: '8px 12px',
-              background: '#d97706',
-              color: '#fff',
-              border: 'none',
-              borderRadius: 10,
-              fontSize: 12,
-              fontWeight: 700,
-              cursor: 'pointer'
-            }}
-          >
-            Vérifier
-          </button>
-        )}
       </div>
 
       <div style={{ 

@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { doc, getDoc, collection, query, where, getDocs, limit } from "firebase/firestore";
-import { ShieldCheck, ExternalLink, Loader2, ArrowLeft, Wallet, ShoppingBag, Truck, Package } from "lucide-react";
+import { ShieldCheck, ExternalLink, Loader2, ArrowLeft, Wallet, ShoppingBag, Truck, Package, AlertTriangle } from "lucide-react";
 import { db } from "../firebase";
+
+const ASSISTANCE_PHONE = "2250778073456";
 
 function buildWaveMerchantUrl(waveRaw) {
   if (!waveRaw) return null;
@@ -63,6 +65,7 @@ export default function PayerVendeur() {
         let articleName = "Article commandé";
         let articleImage = null;
         let vendeurUid = vendeurIdParam || null;
+        let vendeurNomApprox = "";
 
         // 1. Récupération via la commande (orders)
         if (orderId) {
@@ -84,15 +87,30 @@ export default function PayerVendeur() {
             resolvedOrderId = orderSnap.id;
             articlePrice = Number(od.prixArticle || od.montantArticles || od.amount || od.totalAmount || 0);
             deliveryPrice = Number(od.fraisLivraison || od.deliveryFee || 0);
-            vendeurUid = vendeurUid || od.vendeurId || od.sellerId || od.storeId;
-            
+            vendeurUid =
+              vendeurUid ||
+              od.vendeurId ||
+              od.vendorId ||
+              od.sellerId ||
+              od.storeId ||
+              (Array.isArray(od.vendorIds) ? od.vendorIds[0] : null);
+
             if (od.items && od.items.length > 0) {
               articleName = od.items.map(i => i.nom || i.name || i.title).join(", ");
               articleImage = od.items[0]?.image || od.items[0]?.photo || null;
+              // Repli fiable : le vendeur est quasi toujours présent sur chaque article du
+              // panier (od.items[i].vendeurId / vendorId), même quand les champs au niveau
+              // racine de la commande sont absents.
+              const itemVendor = od.items.find((i) => i?.vendeurId || i?.vendorId);
+              if (itemVendor) {
+                vendeurUid = vendeurUid || itemVendor.vendeurId || itemVendor.vendorId;
+              }
+              vendeurNomApprox = vendeurNomApprox || od.items[0]?.nomBoutique || "";
             } else {
               articleName = od.articleName || od.nomArticle || od.designation || articleName;
               articleImage = od.articleImage || od.photoArticle || null;
             }
+            vendeurNomApprox = vendeurNomApprox || od.vendeurNom || od.nomBoutique || "";
           }
         }
 
@@ -121,6 +139,7 @@ export default function PayerVendeur() {
             deliveryPrice = deliveryPrice || Number(c.price || c.proposedPrice || 0);
             articlePrice = articlePrice || Number(c.prixArticle || c.articlePrice || 0);
             vendeurUid = vendeurUid || c.vendeurId || c.sellerId || c.vendorId || c.storeId;
+            vendeurNomApprox = vendeurNomApprox || c.vendeurNom || c.nomBoutique || "";
 
             const directVendorPhone = 
               c.vendeurPhone || 
@@ -160,13 +179,26 @@ export default function PayerVendeur() {
         if (!waveRaw) {
           console.error("❌ [PayerVendeur] Erreur : Aucun numéro ou lien Wave résolu.");
           if (!cancelled) {
-            setError("Impossible de trouver le numéro Wave du vendeur. Veuillez contacter l'assistance.");
+            setInfo((prev) => ({
+              ...prev,
+              clientName,
+              vendeurName,
+              orderId: resolvedOrderId,
+              articleName,
+              articleImage,
+              articlePrice,
+              deliveryPrice,
+              totalAmount: articlePrice,
+            }));
+            setError(
+              "Nous n'avons pas encore le contact de paiement de ce vendeur pour cette commande. Utilisez le bouton ci-dessous pour contacter l'assistance : elle validera le règlement avec vous directement."
+            );
             setLoading(false);
           }
           return;
         }
 
-        const totalAmount = articlePrice + deliveryPrice;
+        const totalAmount = articlePrice;
         const waveUrl = buildWaveMerchantUrl(waveRaw);
         let waveDisplay = String(waveRaw).replace(/[^0-9+]/g, "");
         if (/^https?:\/\//i.test(waveRaw)) waveDisplay = "Lien marchand Wave";
@@ -206,6 +238,13 @@ export default function PayerVendeur() {
     window.location.href = info.waveUrl;
   };
 
+  const contactAssistance = () => {
+    const text = `Bonjour, je n'arrive pas à régler ma commande ${info.orderId || orderId || ""} (${
+      info.totalAmount ? `${info.totalAmount} F CFA` : "montant à confirmer"
+    }) — le contact de paiement du vendeur n'apparaît pas sur la page. Merci de m'aider.`;
+    window.open(`https://wa.me/${ASSISTANCE_PHONE}?text=${encodeURIComponent(text)}`, "_blank");
+  };
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-screen gap-3 bg-slate-50">
@@ -239,9 +278,37 @@ export default function PayerVendeur() {
           </div>
 
           {error ? (
-            <div className="p-4 mb-4 text-sm font-bold border rounded-2xl bg-rose-50 border-rose-100 text-rose-700">
-              {error}
-            </div>
+            <>
+              <div className="flex items-start gap-3 p-4 mb-4 text-sm font-semibold border rounded-2xl bg-amber-50 border-amber-100 text-amber-800">
+                <AlertTriangle size={20} className="flex-shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+
+              {(info.orderId || info.totalAmount > 0) && (
+                <div className="p-4 mb-5 space-y-2 border rounded-2xl bg-slate-50 border-slate-100">
+                  {info.orderId && (
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                      <span>Commande :</span>
+                      <span className="font-bold text-slate-800">{info.orderId}</span>
+                    </div>
+                  )}
+                  {info.totalAmount > 0 && (
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                      <span>Montant à régler :</span>
+                      <span className="font-bold text-slate-800">{info.totalAmount} F CFA</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <button
+                onClick={contactAssistance}
+                className="w-full py-4 rounded-2xl bg-amber-500 hover:bg-amber-400 text-white font-black text-sm uppercase shadow-lg shadow-amber-900/20 flex items-center justify-center gap-2 active:scale-[0.98] transition"
+              >
+                <AlertTriangle size={20} />
+                Contacter l'assistance sur WhatsApp
+              </button>
+            </>
           ) : (
             <>
               <div className="flex items-center gap-3 p-4 mb-4 border rounded-2xl bg-slate-50 border-slate-100">
@@ -268,17 +335,21 @@ export default function PayerVendeur() {
                   <span className="flex items-center gap-1.5"><ShoppingBag size={14} /> Prix de l'article :</span>
                   <span className="font-bold text-slate-800">{info.articlePrice} F CFA</span>
                 </div>
-                {info.deliveryPrice > 0 && (
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-                    <span className="flex items-center gap-1.5"><Truck size={14} /> Frais de livraison :</span>
-                    <span className="font-bold text-slate-800">{info.deliveryPrice} F CFA</span>
-                  </div>
-                )}
                 <div className="flex items-center justify-between pt-2 border-t border-slate-200">
-                  <span className="text-xs font-black uppercase text-slate-500">Total à payer au vendeur :</span>
+                  <span className="text-xs font-black uppercase text-slate-500">Total à payer au vendeur (Wave) :</span>
                   <span className="text-2xl font-black text-emerald-600">{info.totalAmount} F CFA</span>
                 </div>
               </div>
+
+              {info.deliveryPrice > 0 && (
+                <div className="flex items-center gap-2 p-3 mb-5 text-xs font-semibold border rounded-2xl bg-amber-50 border-amber-100 text-amber-800">
+                  <Truck size={16} className="flex-shrink-0" />
+                  <span>
+                    Frais de livraison ({info.deliveryPrice} F CFA) à payer <strong>en espèces, directement au livreur</strong> —
+                    ne les incluez pas dans votre paiement Wave.
+                  </span>
+                </div>
+              )}
 
               {info.waveDisplay && (
                 <p className="mb-4 text-xs font-semibold text-center text-slate-500">
