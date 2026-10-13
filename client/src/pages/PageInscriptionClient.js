@@ -90,12 +90,12 @@ export default function PageInscriptionClient() {
     const cleanNom = nomComplet.trim().toUpperCase();
     const cleanEmail = emailSaisi.trim().toLowerCase();
     
-    if (cleanNom.length < 5) return toast.error("Nom complet invalide (5 caractères minimum).");
-    if (phone.length !== 13) return toast.error("Numéro WhatsApp invalide (10 chiffres requis).");
-    if (!cleanEmail) return toast.error("L'adresse email est obligatoire pour valider votre compte.");
-    if (!isGoogleAuth && pattern.length < 3) return toast.error("Schéma de sécurité trop court (3 points min).");
-    if (!cniFile) return toast.error("La photo de votre CNI est obligatoire pour certifier le compte.");
-    if (!assistanceSaved) return toast.warning("Veuillez d'abord enregistrer le contact Assistance.");
+    if (cleanNom.length < 5) return toast.error("Nom complet invalide (5 caractères minimum).[cite: 6]");
+    if (phone.length !== 13) return toast.error("Numéro WhatsApp invalide (10 chiffres requis).[cite: 6]");
+    if (!cleanEmail) return toast.error("L'adresse email est obligatoire pour valider votre compte.[cite: 6]");
+    if (!isGoogleAuth && pattern.length < 3) return toast.error("Schéma de sécurité trop court (3 points min).[cite: 6]");
+    if (!cniFile) return toast.error("La photo de votre CNI est obligatoire pour certifier le compte.[cite: 6]");
+    if (!assistanceSaved) return toast.warning("Veuillez d'abord enregistrer le contact Assistance.[cite: 6]");
 
     setLoading(true);
     
@@ -105,7 +105,7 @@ export default function PageInscriptionClient() {
         const snap = await getDocs(q);
         if (!snap.empty) { 
           setLoading(false); 
-          return toast.error("Ce numéro est déjà associé à un compte existant."); 
+          return toast.error("Ce numéro est déjà associé à un compte existant.[cite: 6]"); 
         }
       } catch (readErr) {
         console.warn("Vérification doublon contournée :", readErr.code);
@@ -115,14 +115,14 @@ export default function PageInscriptionClient() {
       let finalCniURL = "";
 
       if (photoFile) {
-        setLoadingStep("Téléversement de la photo de profil...");
+        setLoadingStep("Téléversement de la photo de profil...[cite: 6]");
         finalPhotoURL = await uploadToCloudinary(photoFile);
       }
       
-      setLoadingStep("Téléversement de la pièce d'identité...");
+      setLoadingStep("Téléversement de la pièce d'identité...[cite: 6]");
       finalCniURL = await uploadToCloudinary(cniFile);
 
-      setLoadingStep("Création de vos accès sécurisés...");
+      setLoadingStep("Création de vos accès sécurisés...[cite: 6]");
       let user = null;
       const technicalEmail = `${phone}@livraison-moto.firebaseapp.com`;
 
@@ -134,13 +134,13 @@ export default function PageInscriptionClient() {
         user = auth.currentUser;
       }
 
-      setLoadingStep("Mise à jour du profil utilisateur...");
+      setLoadingStep("Mise à jour du profil utilisateur...[cite: 6]");
       await updateProfile(user, { displayName: cleanNom, photoURL: finalPhotoURL });
       
       await user.getIdToken(true);
       await new Promise(res => setTimeout(res, 1000));
 
-      setLoadingStep("Finalisation de l'espace client...");
+      setLoadingStep("Finalisation de l'espace client...[cite: 6]");
       
       const finalEmail = technicalEmail; 
       const finalEmailPersonnel = isGoogleAuth ? (googleData.email || user.email) : cleanEmail;
@@ -150,6 +150,7 @@ export default function PageInscriptionClient() {
         role: "client",
         nom: cleanNom,
         telephone: phone,
+        whatsappLid: phone.replace("225", ""), // Permet d'harmoniser le lien avec le bot WhatsApp
         email: finalEmail, 
         emailPersonnel: finalEmailPersonnel, 
         photoURL: finalPhotoURL,
@@ -166,18 +167,18 @@ export default function PageInscriptionClient() {
       await setDocWithRetry(doc(db, "users", user.uid), finalData);
 
       setLoadingStep("");
-      toast.success("Votre compte client a été créé avec succès !");
+      toast.success("Votre compte client a été créé avec succès ![cite: 6]");
       setTimeout(() => navigate("/client-home"), 1500);
 
     } catch (err) {
       console.error("Erreur Inscription Client:", err.code, err.message);
       setLoadingStep("");
       if (err.code === "auth/email-already-in-use") {
-        toast.error("Ce numéro de téléphone possède déjà un compte.");
+        toast.error("Ce numéro de téléphone possède déjà un compte.[cite: 6]");
       } else if (err.code === "permission-denied") {
-        toast.error("Erreur de synchronisation Firestore. Veuillez réessayer.");
+        toast.error("Erreur de synchronisation Firestore. Veuillez réessayer.[cite: 6]");
       } else {
-        toast.error(authErrorMessage(err.code) || "Une erreur est survenue lors de la création.");
+        toast.error(authErrorMessage(err.code) || "Une erreur est survenue lors de la création.[cite: 6]");
       }
     } finally {
       setLoading(false);
@@ -252,7 +253,7 @@ export default function PageInscriptionClient() {
 
           <div className={`vendeur-assistance ${assistanceSaved ? "saved" : ""}`} style={{ marginTop: "20px" }}>
             <p style={{ margin: "0 0 12px 0" }}>
-              L'enregistrement du contact assistance est obligatoire afin de valider votre inscription et de confirmer vos paiements via le contrôle complet du reçu depuis l'interface Wave.
+              L'enregistrement du contact assistance est obligatoire afin de valider votre inscription et de confirmer vos paiements via le contrôle complet du reçu depuis l'interface Wave.[cite: 6]
             </p>
             <button
               type="button"
@@ -261,10 +262,10 @@ export default function PageInscriptionClient() {
             >
               {assistanceSaved ? (
                 <>
-                  <CheckCircle2 size={16} /> CONTACT ASSISTANCE ENREGISTRÉ
+                  <CheckCircle2 size={16} /> CONTACT ASSISTANCE ENREGISTRÉ[cite: 6]
                 </>
               ) : (
-                "ENREGISTRER LE CONTACT ASSISTANCE"
+                "ENREGISTRER LE CONTACT ASSISTANCE[cite: 6]"
               )}
             </button>
           </div>
@@ -282,7 +283,7 @@ export default function PageInscriptionClient() {
             disabled={loading || !assistanceSaved || (!isGoogleAuth && pattern.length < 3)}
             style={(!assistanceSaved || loading) ? { backgroundColor: "#cbd5e1", opacity: 0.6, cursor: "not-allowed", backgroundImage: "none" } : {}}
           >
-            {loading ? <Loader2 className="animate-spin" size={24} /> : "CONFIRMER L'INSCRIPTION"}
+            {loading ? <Loader2 className="animate-spin" size={24} /> : "CONFIRMER L'INSCRIPTION[cite: 6]"}
           </button>
         </form>
       </div>

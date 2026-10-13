@@ -1672,35 +1672,34 @@ export default function LivreurHome() {
                   )}
 
                   {mission.status === "arrived_at_client" && (
-                    <div className="space-y-2">
-                      {articlePaymentValidated ? (
-                        <div className="p-3 text-center border bg-emerald-50 border-emerald-200 rounded-xl">
-                          <p className="text-xs font-bold text-emerald-800">
-                            ✅ Paiement du client validé par l'IA. Vous pouvez remettre la commande.
-                          </p>
-                        </div>
-                      ) : (
-                        <div className="p-3 text-center border bg-amber-50 border-amber-200 rounded-xl">
-                          <p className="text-xs font-bold text-amber-800">
-                            ⏳ En attente du reçu Wave du client (vérification automatique OCR).
-                            Ne remettez pas la commande avant validation.
-                          </p>
-                        </div>
-                      )}
-                      <button
-                        onClick={(e) => updateMissionStatus("completed", e)}
-                        disabled={isProcessing || !articlePaymentValidated}
-                        title={
-                          !articlePaymentValidated
-                            ? "En attente de la validation automatique du paiement du client"
-                            : undefined
-                        }
-                        className="w-full py-3.5 text-xs font-black text-white uppercase bg-emerald-600 rounded-2xl disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-                      >
-                        <CheckCircle2 size={16} /> Confirmer la remise & Terminer
-                      </button>
-                    </div>
-                  )}
+  <div className="space-y-2">
+    {articlePaymentValidated ? (
+      <div className="p-3 text-center border bg-emerald-50 border-emerald-200 rounded-xl">
+        <p className="text-xs font-bold text-emerald-800">
+          ✅ Paiement du client validé par le système. Vous pouvez remettre la commande.
+        </p>
+      </div>
+    ) : (
+      <div className="p-3 text-center border bg-amber-50 border-amber-200 rounded-xl">
+        <p className="text-xs font-bold text-amber-800">
+          ⏳ En attente de la validation du reçu Wave par l'assistance... Le bouton s'activera automatiquement.
+        </p>
+      </div>
+    )}
+
+    <button
+      onClick={(e) => updateMissionStatus("completed", e)}
+      disabled={isProcessing || !articlePaymentValidated}
+      className={`w-full py-3.5 text-xs font-black text-white uppercase rounded-2xl flex items-center justify-center gap-2 shadow-lg transition-all ${
+        articlePaymentValidated
+          ? "bg-emerald-600 opacity-100 cursor-pointer"
+          : "bg-slate-400 opacity-50 cursor-not-allowed"
+      }`}
+    >
+      <CheckCircle2 size={16} /> Confirmer la remise & Terminer
+    </button>
+  </div>
+)}
                 </div>
               )}
 

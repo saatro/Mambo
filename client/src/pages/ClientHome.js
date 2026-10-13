@@ -338,9 +338,13 @@ export default function ClientHome() {
   const [urbanNegoPrice, setUrbanNegoPrice] = useState("");
 
   const state = useMemo(() => location.state || {}, [location.state]);
+  
+  // Prise en compte de la provenance Vendeur ou Coursier
   const isTiersFromVendeur = !!state.isTiersOrder || !!state.fromVendeur || !!state.vendeurId;
+  const isTiersFromCoursier = !!state.isTiersFromCoursier || !!state.fromCoursier || !!state.coursierId;
+  const isTiersActive = isTiersFromVendeur || isTiersFromCoursier;
 
-  const [isForThirdParty, setIsForThirdParty] = useState(isTiersFromVendeur);
+  const [isForThirdParty, setIsForThirdParty] = useState(isTiersActive);
   const [thirdPartyNameInput, setThirdPartyNameInput] = useState(state.prefillName || state.clientName || state.nomClient || state.nom || "");
   const [thirdPartyPhoneInput, setThirdPartyPhoneInput] = useState(state.prefillPhone || state.telephone || state.clientPhone || state.telephoneClient || "");
 
@@ -445,7 +449,7 @@ export default function ClientHome() {
   }, [selectedVehicle, distanceKm, isRuralMode, getPrice, configVehicules, urbanNegoPrice]);
 
   useEffect(() => {
-    if (isTiersFromVendeur) {
+    if (isTiersActive) {
       setSelectedVehicle("MotoNoStress");
       setActiveFilter("moto");
       toast.info("🚀 Mode Tiers activé - Moto NoStress (1000 F) sélectionnée par défaut", { autoClose: 4000 });
@@ -469,7 +473,7 @@ export default function ClientHome() {
         })();
       }
     }
-  }, [isTiersFromVendeur, state, destPos]);
+  }, [isTiersActive, state, destPos]);
 
   useEffect(() => {
     let unsubProfile = null;
@@ -794,19 +798,16 @@ export default function ClientHome() {
       : (v.isArrangement && urbanNegoPrice ? parseInt(urbanNegoPrice, 10) : calculatedPrice);
 
     const pickupAddress =
-      (isTiersFromVendeur && (state.departAdresse || state.pickupAddress))
+      (isTiersActive && (state.departAdresse || state.pickupAddress))
         ? (state.departAdresse || state.pickupAddress)
         : pickup;
 
-    // --- CORRECTION DE LA REDIRECTION ---
-    // Si c'est un vendeur qui passe la commande tiers (isTiersFromVendeur == true) OU une commande classique,
-    // le vendeur/utilisateur est bien redirigé vers la confirmation pour lancer/suivre la course.
-    
     navigate("/confirmation", {
       state: {
         orderId: state.orderId || null,
         vendeurId: state.vendeurId || null,
-        assignedCoursierId: state.vendeurId || null,
+        coursierId: state.coursierId || null,
+        assignedCoursierId: state.vendeurId || state.coursierId || null,
         pickupAddress,
         departAdresse: state.departAdresse || pickupAddress,
         destination: dest,
@@ -835,27 +836,26 @@ export default function ClientHome() {
         wantArret: false,
         isTiersOrder: isForThirdParty,
         fromVendeur: isTiersFromVendeur,
+        isTiersFromVendeur: isTiersFromVendeur,
+        isTiersFromCoursier: isTiersFromCoursier,
       }
     });
   };
-  // Fonction pour hacher/masquer le nom et le téléphone
-const maskData = (value, type = "text") => {
-  if (!value) return "";
-  if (type === "phone") {
-    // Affiche seulement les 2 premiers et 2 derniers chiffres (ex: 07****34)
-    const cleaned = value.toString().trim();
-    if (cleaned.length <= 4) return "****";
-    return `${cleaned.slice(0, 2)}****${cleaned.slice(-2)}`;
-  } else {
-    // Affiche la première lettre et masque le reste (ex: K***)
-    const parts = value.toString().trim().split(" ");
-    return parts
-      .map((part) => (part.length > 1 ? `${part[0]}***` : part))
-      .join(" ");
-  }
-};
 
-  // --- ÉCOUTE DES MESSAGES IN-APP (RÉSOLUTION EXPERTE DU PROBLÈME) ---
+  const maskData = (value, type = "text") => {
+    if (!value) return "";
+    if (type === "phone") {
+      const cleaned = value.toString().trim();
+      if (cleaned.length <= 4) return "****";
+      return `${cleaned.slice(0, 2)}****${cleaned.slice(-2)}`;
+    } else {
+      const parts = value.toString().trim().split(" ");
+      return parts
+        .map((part) => (part.length > 1 ? `${part[0]}***` : part))
+        .join(" ");
+    }
+  };
+
   useEffect(() => {
     if (!currentUser?.uid) return;
     let isMounted = true;
@@ -871,10 +871,8 @@ const maskData = (value, type = "text") => {
       (snapshot) => {
         if (!isMounted) return;
 
-        // Met à jour le nombre de messages non lus sur l'icône de navigation
         setUnreadCount(snapshot.size);
 
-        // Analyse les modifications et notifie l'utilisateur via toast
         snapshot.docChanges().forEach((change) => {
           if (change.type === "added") {
             const msgData = change.doc.data();
@@ -895,7 +893,6 @@ const maskData = (value, type = "text") => {
                 draggable: true,
               });
 
-              // Marquer comme notifié afin d'éviter la réémission du toast lors des re-renders
               updateDoc(doc(db, "inAppMessages", change.doc.id), {
                 notified: true,
               }).catch(() => {});
@@ -1208,15 +1205,15 @@ const maskData = (value, type = "text") => {
                   type="text"
                   placeholder="Nom du passager"
                   value={
-                    isTiersFromVendeur
+                    isTiersActive
                       ? maskData(thirdPartyNameInput, "text")
                       : thirdPartyNameInput
                   }
                   onChange={(e) => {
-                    if (!isTiersFromVendeur) setThirdPartyNameInput(e.target.value);
+                    if (!isTiersActive) setThirdPartyNameInput(e.target.value);
                   }}
-                  readOnly={isTiersFromVendeur}
-                  style={isTiersFromVendeur ? { backgroundColor: "#f1f5f9", cursor: "not-allowed" } : {}}
+                  readOnly={isTiersActive}
+                  style={isTiersActive ? { backgroundColor: "#f1f5f9", cursor: "not-allowed" } : {}}
                 />
               </div>
               <div className="input-with-icon">
@@ -1225,15 +1222,15 @@ const maskData = (value, type = "text") => {
                   type="tel"
                   placeholder="Téléphone"
                   value={
-                    isTiersFromVendeur
+                    isTiersActive
                       ? maskData(thirdPartyPhoneInput, "phone")
                       : thirdPartyPhoneInput
                   }
                   onChange={(e) => {
-                    if (!isTiersFromVendeur) setThirdPartyPhoneInput(e.target.value);
+                    if (!isTiersActive) setThirdPartyPhoneInput(e.target.value);
                   }}
-                  readOnly={isTiersFromVendeur}
-                  style={isTiersFromVendeur ? { backgroundColor: "#f1f5f9", cursor: "not-allowed" } : {}}
+                  readOnly={isTiersActive}
+                  style={isTiersActive ? { backgroundColor: "#f1f5f9", cursor: "not-allowed" } : {}}
                 />
               </div>
             </div>
@@ -1266,6 +1263,7 @@ const maskData = (value, type = "text") => {
                     state: {
                       orderId: state.orderId || null,
                       vendeurId: state.vendeurId || null,
+                      coursierId: state.coursierId || null,
                       ecoPrice,
                       price: ecoPrice,
                       vehicle: selectedVehicle,
@@ -1284,6 +1282,8 @@ const maskData = (value, type = "text") => {
                       thirdPartyPhone: thirdPartyPhoneInput,
                       isTiersOrder: isForThirdParty,
                       fromVendeur: isTiersFromVendeur,
+                      isTiersFromVendeur: isTiersFromVendeur,
+                      isTiersFromCoursier: isTiersFromCoursier,
                       isRuralMode,
                       currentSectorKey,
                     },

@@ -1,5 +1,4 @@
 /* ─── CONTENEUR PRINCIPAL ─────────────────────────────────────────────────── */
-/* Pas de height:100vh ici : le scroll vertical est géré par .market-main-scroll */
 .product-grid-container {
   display: flex;
   flex-direction: column;
@@ -89,7 +88,7 @@
   text-decoration: underline;
 }
 
-/* ─── SCROLL HORIZONTAL PAR LIGNE ──────────────────────────────────────────── */
+/* ─── SCROLL HORIZONTAL PAR LIGNE OPTIMISÉ ─────────────────────────────────── */
 .vendor-scroll-row {
   display: flex;
   flex-direction: row;
@@ -101,9 +100,11 @@
   scroll-behavior: smooth;
   -webkit-overflow-scrolling: touch;
   scroll-snap-type: x proximity;
-  /* évite que le scroll vertical parent vole le geste horizontal */
   overscroll-behavior-x: contain;
-  touch-action: pan-x;
+  
+  /* SOLUTION MOBILE : Autorise le navigateur à gérer le pan-x (horizontal) 
+     tout en laissant le pan-y (vertical) remonter naturellement si l'utilisateur glisse en hauteur */
+  touch-action: pan-x pan-y; 
 }
 
 .vendor-scroll-row::-webkit-scrollbar {
@@ -114,7 +115,6 @@
   border-radius: 4px;
 }
 
-/* Filtre unique : peut wrapping léger si peu d'items, sinon scroll H */
 .vendor-scroll-row-wrap {
   flex-wrap: nowrap;
 }
@@ -246,15 +246,6 @@
   align-items: center;
   gap: 6px;
   margin-bottom: 8px;
-}
-
-.rating {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  font-size: 0.65rem;
-  font-weight: 600;
-  color: #7004c9;
 }
 
 .sales-count {

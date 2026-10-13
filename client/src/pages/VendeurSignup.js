@@ -3,25 +3,23 @@ import { createUserWithEmailAndPassword } from "firebase/auth";
 import { auth, db } from "../firebase";
 import { doc, setDoc, serverTimestamp } from "firebase/firestore";
 import { useNavigate } from "react-router-dom";
+import jsQR from "jsqr";
 import {
   Store, User, Phone, MapPin, Mail,
   Image as ImageIcon, FileCheck, Navigation,
-  Loader2, QrCode, CheckCircle2, Lock, ArrowLeft, Globe
+  Loader2, QrCode, CheckCircle2, Lock, ArrowLeft, Globe, Link as LinkIcon
 } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import MamboLock from "../components/MamboLock";
 import CategorieDynamique from "../components/CategorieDynamique";
 import {
   cleanPhone, generatePatternPassword,
-  validateFileSize, openWhatsApp, authErrorMessage,
+  validateFileSize, authErrorMessage,
 } from "../mamboUtils";
 import "react-toastify/dist/ReactToastify.css";
 
 const CLOUDINARY_PRESET = "mambo_upload";
 const CLOUDINARY_CLOUD  = "dh157ll3x";
-
-// Endpoint Render pour la vérification CNI par OCR
-const VERCEL_CNI_VERIFY_URL = "https://mambo-5bt2.onrender.com/api/verify-cni";
 
 const isProCat = (c) => {
   const s = String(c || "").toLowerCase().trim();
@@ -79,77 +77,6 @@ const setDocWithRetry = async (ref, payload, maxRetries = 5) => {
   }
 };
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 60000) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...options, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function verifyCniWithServer({ file, expectedName, onStatus }) {
-  onStatus?.("Préparation de l'image de la CNI...");
-  const buf = await file.arrayBuffer();
-  const bytes = new Uint8Array(buf);
-  let binary = "";
-  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-  const imageBase64 = btoa(binary);
-
-  onStatus?.("Analyse OCR sur le serveur...");
-
-  let res;
-  const maxAttempts = 2;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      res = await fetchWithTimeout(
-        VERCEL_CNI_VERIFY_URL,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ imageBase64, expectedName }),
-        },
-        60000
-      );
-      break;
-    } catch (err) {
-      const isLastAttempt = attempt === maxAttempts;
-      console.warn(`verify-cni tentative ${attempt}/${maxAttempts} échouée :`, err);
-      if (isLastAttempt) {
-        if (err.name === "AbortError") {
-          throw new Error("Le serveur met trop de temps à répondre (Timeout). Réessayez.");
-        }
-        throw new Error("Impossible de joindre le serveur pour la vérification CNI. Réessayez.");
-      }
-      onStatus?.("Nouvelle tentative de vérification...");
-      await new Promise((r) => setTimeout(r, 2000));
-    }
-  }
-
-  let data = {};
-  try {
-    data = await res.json();
-  } catch {
-    throw new Error("Réponse OCR invalide ou indisponible. Réessayez.");
-  }
-
-  if (!res.ok || data.verified === false) {
-    let errorMsg = "CNI non validée par OCR.";
-    
-    if (typeof data.error === "string") {
-      errorMsg = data.error;
-    } else if (data.error && typeof data.error.message === "string") {
-      errorMsg = data.error.message;
-    } else if (Array.isArray(data.reasons) && data.reasons.length > 0) {
-      errorMsg = data.reasons.join(" · ");
-    }
-
-    throw new Error(errorMsg);
-  }
-  return data;
-}
-
 const FormGroup = ({ icon, children }) => (
   <div className="vendeur-input-group">
     <div className="input-icon-box">{icon}</div>
@@ -173,24 +100,37 @@ export default function VendeurSignup() {
   const [loading, setLoading] = useState(false);
   const [loadingStep, setLoadingStep] = useState("");
   const [locating, setLocating] = useState(false);
-  const [assistanceSaved, setAssistanceSaved] = useState(false);
+  
+  const [assistanceSaved, setAssistanceSaved] = useState(() => {
+    return sessionStorage.getItem("vendeur_assistance_saved") === "true";
+  });
+
   const [pattern, setPattern] = useState([]);
   const [categorie, setCategorie] = useState("boutique");
   const [shopImages, setShopImages] = useState([]);
 
-  const [form, setForm] = useState({
-    nomComplet: "",
-    nomBoutique: "",
-    enseigne: "",
-    telephone: "",
-    email: "",
-    adresse: "",
-    zoneGeographique: "Abidjan",
-    lat: null,
-    lng: null,
-    raisonSociale: "",
-    rccmNumber: "",
-    iduNumber: "",
+  const [form, setForm] = useState(() => {
+    const saved = sessionStorage.getItem("vendeur_signup_draft");
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch (e) {}
+    }
+    return {
+      nomComplet: "",
+      nomBoutique: "",
+      enseigne: "",
+      telephone: "",
+      email: "",
+      adresse: "",
+      waveMerchantUrl: "",
+      zoneGeographique: "Abidjan",
+      lat: null,
+      lng: null,
+      raisonSociale: "",
+      rccmNumber: "",
+      iduNumber: "",
+    };
   });
 
   const [files, setFiles] = useState({
@@ -199,12 +139,17 @@ export default function VendeurSignup() {
     waveQr: null,
     rccmDoc: null,
   });
+  
   const [previews, setPreviews] = useState({
     logo: null,
     cni: null,
     waveQr: null,
     rccmDoc: null,
   });
+
+  useEffect(() => {
+    sessionStorage.setItem("vendeur_signup_draft", JSON.stringify(form));
+  }, [form]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -218,8 +163,43 @@ export default function VendeurSignup() {
     if (!file) return;
     const err = validateFileSize(file);
     if (err) return toast.error(err);
+    
     setFiles((p) => ({ ...p, [type]: file }));
-    setPreviews((p) => ({ ...p, [type]: URL.createObjectURL(file) }));
+    const previewUrl = URL.createObjectURL(file);
+    setPreviews((p) => ({ ...p, [type]: previewUrl }));
+
+    if (type === "waveQr") {
+      const img = new Image();
+      img.src = previewUrl;
+      img.onload = () => {
+        try {
+          const canvas = document.createElement("canvas");
+          const ctx = canvas.getContext("2d");
+          canvas.width = img.width;
+          canvas.height = img.height;
+          ctx.drawImage(img, 0, 0);
+          const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          
+          const code = jsQR(imgData.data, imgData.width, imgData.height, {
+            inversionAttempts: "dontInvert",
+          });
+
+          if (code && code.data) {
+            const rawValue = code.data;
+            if (rawValue.includes("pay.wave.com") || rawValue.includes("M_ci_")) {
+              let formattedUrl = rawValue;
+              if (formattedUrl.startsWith("M_")) {
+                formattedUrl = `https://pay.wave.com/m/${formattedUrl}/c/ci/`;
+              }
+              setForm((prev) => ({ ...prev, waveMerchantUrl: formattedUrl }));
+              toast.success("Lien Wave Marchand extrait automatiquement !");
+            }
+          }
+        } catch (err) {
+          console.error("Erreur de lecture QR code avec jsQR :", err);
+        }
+      };
+    }
   };
 
   const handleGetLocation = () => {
@@ -248,6 +228,11 @@ export default function VendeurSignup() {
     const phone = cleanPhone(form.telephone);
     const cleanEmail = form.email.trim().toLowerCase();
     
+    let waveMerchantClean = form.waveMerchantUrl ? form.waveMerchantUrl.trim() : "";
+    if (waveMerchantClean.toLowerCase().startsWith("m_")) {
+      waveMerchantClean = `https://pay.wave.com/m/${waveMerchantClean}/c/ci/`;
+    }
+
     const isRuralZone = form.zoneGeographique && form.zoneGeographique !== "Abidjan";
     const proMode = isProCat(categorie) && !isRuralZone;
 
@@ -259,11 +244,11 @@ export default function VendeurSignup() {
       return toast.error("Schéma de sécurité trop court (3 points min).");
     if (!form.lat) return toast.error("Position GPS requise.");
     if (!files.cni || !files.waveQr)
-      return toast.error("CNI et QR Wave obligatoires.");
+      return toast.error("CNI/Passeport et QR Wave obligatoires.");
     if (!assistanceSaved)
       return toast.warning("Enregistrez le contact assistance.");
     if (!form.nomComplet.trim())
-      return toast.error("Nom complet obligatoire (doit correspondre à la CNI).");
+      return toast.error("Nom complet obligatoire.");
 
     if (proMode && form.raisonSociale?.trim() && !isValidRccmFormat(form.rccmNumber) && form.rccmNumber?.trim()) {
       toast.warning(
@@ -289,13 +274,6 @@ export default function VendeurSignup() {
     setLoading(true);
 
     try {
-      setLoadingStep("Vérification de la CNI (OCR)...");
-      const cniCheck = await verifyCniWithServer({
-        file: files.cni,
-        expectedName: form.nomComplet,
-        onStatus: (msg) => setLoadingStep(msg),
-      });
-
       setLoadingStep("Téléversement de la photo du commerce...");
       const shopURLs = await Promise.all(shopFiles.map((f) => uploadToCloudinary(f)));
 
@@ -321,15 +299,24 @@ export default function VendeurSignup() {
       await new Promise((res) => setTimeout(res, 1000));
 
       setLoadingStep("Enregistrement de la boutique...");
+
+      const isAutoVerified = !legalDocsProvided;
+
       const payload = {
         uid: user.uid,
         nomComplet: form.nomComplet.toUpperCase().trim(),
         nomBoutique: form.nomBoutique.trim(),
         enseigne: form.enseigne.trim() || form.nomBoutique.trim(),
         telephone: phone,
+        whatsappLid: "", // Ajout du champ whatsappLid vide pour liaison automatique
         email: emailTechnique,
         emailPersonnel: cleanEmail,
         adresse: form.adresse.trim(),
+        
+        waveMerchantUrl: waveMerchantClean,
+        waveMerchant: waveMerchantClean,
+        waveLink: waveMerchantClean,
+
         zoneGeographique: form.zoneGeographique,
         isRuralZone,
         geoloc: { lat: form.lat, lng: form.lng },
@@ -340,21 +327,18 @@ export default function VendeurSignup() {
         waveQrURL,
         role: "vendeur",
         isActive: true,
-        isVerified: false,
-        pendingAdminReview: true,
+
+        isVerified: isAutoVerified,
+        pendingAdminReview: !isAutoVerified,
         verificationStatus: legalDocsProvided
           ? "pending_rccm_and_cni"
-          : "pending_cni_ok",
+          : "verified_standard",
         legalCertified: legalDocsProvided,
+        
         solde: 0,
         method: "pattern",
         mamboLockPattern: pattern.join("-"),
         createdAt: serverTimestamp(),
-
-        cniNumber: cniCheck.cniNumber || "",
-        cniOcrName: cniCheck.extractedName || cniCheck.fullName || "",
-        cniExpiry: cniCheck.expiry || "",
-        cniMatchScore: cniCheck.score ?? null,
         cniVerifiedAt: serverTimestamp(),
 
         ...(form.raisonSociale?.trim() && {
@@ -371,13 +355,14 @@ export default function VendeurSignup() {
 
       await setDocWithRetry(doc(db, "users", user.uid), payload);
 
+      sessionStorage.removeItem("vendeur_signup_draft");
+      sessionStorage.removeItem("vendeur_assistance_saved");
+
       setLoadingStep("");
       toast.success(
         legalDocsProvided
-          ? "Inscription OK. Compte en attente de validation RCCM + admin."
-          : proMode
-            ? "Inscription OK (sans documents légaux — boutique non certifiée, paiement à la livraison uniquement). Compte en attente de validation Mambo."
-            : "Inscription OK (Zone rurale allégée). Compte en attente de validation Mambo."
+          ? "Inscription OK. Compte en attente de validation RCCM par l'administration."
+          : "Inscription réussie ! Votre boutique est immédiatement active."
       );
       setTimeout(() => navigate("/vendeur-dashboard"), 2200);
     } catch (err) {
@@ -424,7 +409,6 @@ export default function VendeurSignup() {
 
         <form onSubmit={handleSignup} className="vendeur-form-grid">
           
-          {/* SECTION PLEINE LARGEUR : ZONE GÉOGRAPHIQUE */}
           <div className="vendeur-full-span">
             <div className="section-title-premium">ZONE GÉOGRAPHIQUE</div>
             <FormGroup icon={<Globe size={18} />}>
@@ -449,7 +433,6 @@ export default function VendeurSignup() {
             )}
           </div>
 
-          {/* COLONNE DE GAUCHE : TYPE, PHOTO ET INFOS GÉNÉRALES */}
           <div className="vendeur-column">
             <div className="section-title-premium">TYPE DE COMMERCE</div>
             <CategorieDynamique
@@ -475,7 +458,7 @@ export default function VendeurSignup() {
             <FormGroup icon={<User size={18} />}>
               <input
                 type="text"
-                placeholder="NOM COMPLET (CNI)"
+                placeholder="NOM COMPLET (CNI/PASSEPORT)"
                 value={form.nomComplet}
                 onChange={handleNomCompletChange}
                 required
@@ -513,6 +496,17 @@ export default function VendeurSignup() {
               />
             </FormGroup>
 
+            <FormGroup icon={<LinkIcon size={18} color="#10b981" />}>
+              <input
+                type="text"
+                placeholder="Lien ou ID Wave Marchand (optionnel si QR fourni)"
+                value={form.waveMerchantUrl}
+                onChange={(e) =>
+                  setForm({ ...form, waveMerchantUrl: e.target.value })
+                }
+              />
+            </FormGroup>
+
             <div className="vendeur-row-gps">
               <FormGroup icon={<MapPin size={18} />}>
                 <input
@@ -539,7 +533,6 @@ export default function VendeurSignup() {
             </div>
           </div>
 
-          {/* COLONNE DE DROITE : DOCUMENTS & SÉCURITÉ */}
           <div className="vendeur-column">
             <div className="section-title-premium">DOCUMENTS OFFICIELS</div>
             <div className="vendeur-grid-uploads">
@@ -552,7 +545,7 @@ export default function VendeurSignup() {
               />
               <UploadCard
                 id="c"
-                label="Ma CNI"
+                label="Pièce (CNI/Passeport)"
                 icon={<FileCheck />}
                 preview={previews.cni}
                 onChange={(e) => handleFileChange(e, "cni")}
@@ -566,8 +559,7 @@ export default function VendeurSignup() {
               />
             </div>
             <p className="cni-hint">
-              La CNI sera vérifiée automatiquement (OCR). Le nom saisi doit
-              correspondre à la carte.
+              Téléchargez votre QR Code Wave (détection automatique avec jsQR).
             </p>
 
             {proModeActive && (
@@ -578,11 +570,7 @@ export default function VendeurSignup() {
                 <p className="legal-intro">
                   Ce type de commerce à Abidjan requiert normalement une immatriculation.
                   Renseigner votre <strong>Raison sociale</strong>, votre <strong>RCCM</strong> et le
-                  document officiel correspondant est <strong>optionnel</strong>, mais vous permet
-                  d'obtenir le badge « Boutique certifiée » et de proposer le paiement en ligne
-                  Wave à vos clients. Sans ces documents, votre boutique reste active mais
-                  affichera un badge orange « non certifiée » et ne pourra recevoir que des
-                  commandes payées à la livraison.
+                  document officiel correspondant est <strong>optionnel</strong>.
                 </p>
 
                 <FormGroup icon={<Store size={18} />}>
@@ -635,7 +623,6 @@ export default function VendeurSignup() {
             </div>
           </div>
 
-          {/* SECTION PLEINE LARGEUR : ASSISTANCE & VALIDATION */}
           <div className="vendeur-full-span">
             <div
               className={`vendeur-assistance ${assistanceSaved ? "saved" : ""}`}
@@ -648,8 +635,10 @@ export default function VendeurSignup() {
                 type="button"
                 className="btn-wa-vendeur"
                 onClick={() => {
-                  openWhatsApp("Vendeur MAMBO : Enregistrement Assistance");
+                  const text = encodeURIComponent("Vendeur MAMBO : Enregistrement Assistance");
+                  window.open(`https://wa.me/2250778073456?text=${text}`, "_blank");
                   setAssistanceSaved(true);
+                  sessionStorage.setItem("vendeur_assistance_saved", "true");
                 }}
               >
                 {assistanceSaved ? (

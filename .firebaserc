@@ -1,5 +1,15 @@
 {
   "projects": {
     "default": "livraison-moto"
-  }
+  },
+  "targets": {
+    "livraison-moto": {
+      "hosting": {
+        "default": [
+          "livraison-moto"
+        ]
+      }
+    }
+  },
+  "etags": {}
 }

@@ -1,5 +1,5 @@
 import { onAuthStateChanged, signOut } from "firebase/auth";
-import { doc, getDoc, onSnapshot, serverTimestamp, updateDoc } from "firebase/firestore";
+import { doc, onSnapshot, serverTimestamp, updateDoc } from "firebase/firestore";
 import { getToken } from "firebase/messaging";
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
@@ -9,7 +9,7 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import { auth, db, messaging } from "./firebase";
 import CGUModal from "./pages/CGUModal";
 
-import { Loader2, MessageCircle } from "lucide-react";
+import { MessageCircle } from "lucide-react";
 import { CartProvider } from "./Context/CartContext";
 import CartCourseWeb from "./pages/CartCourseWeb";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
@@ -70,7 +70,7 @@ import PayerVendeur from './components/PayerVendeur';
 import ClientInbox from './components/ClientInbox';
 import LivreurInbox from './components/LivreurInbox';
 import VendeurInbox from './components/VendeurInbox';
-import AdminInbox from './components/AdminInbox'; // ── Import de la messagerie Admin
+import AdminInbox from './components/AdminInbox';
 
 const EXTERNAL_ROLES = ["livreur-externe"];
 
@@ -84,7 +84,6 @@ export default function App() {
   const isAssignPage =
     location.pathname.includes("/assignation-") || location.pathname.includes("/cart-course/");
   const isCoursierPage = location.pathname.includes("/espace-coursier");
-  
   const isPayerCommissionPage = location.pathname.includes("/payer-commission");
 
   const contactAssistance = useCallback((orderId = "") => {
@@ -131,81 +130,33 @@ export default function App() {
         setUser(firebaseUser);
         setupNotifications(firebaseUser.uid);
 
-        const waitForDoc = async (retries = 5, delay = 1000) => {
-          for (let i = 0; i < retries; i++) {
-            for (let j = 0; j < retries; j++) {
-              try {
-                const s = await getDoc(doc(db, "users", firebaseUser.uid));
-                if (s.exists()) return s;
-              } catch {}
-              await new Promise((r) => setTimeout(r, delay));
-            }
-          }
-          return null;
-        };
-
-        if (isSubscribed && auth.currentUser) {
+        if (isSubscribed) {
           unsubscribeRole = onSnapshot(
             doc(db, "users", firebaseUser.uid),
-            async (docSnap) => {
+            (docSnap) => {
               if (!isSubscribed) return;
               if (docSnap.exists()) {
                 const d = docSnap.data();
                 if (d.banned) {
-                  await signOut(auth);
+                  signOut(auth);
                   setRole("guest");
                   setUserZone("");
                 } else {
                   setRole(d.role?.toLowerCase().trim() || "client");
                   setUserZone(d.sectorZone || d.zone || "");
                 }
-                setLoading(false);
               } else {
-                const snap = await waitForDoc();
-                if (!isSubscribed) return;
-                if (snap?.exists()) {
-                  const dataSnap = snap.data();
-                  setRole(dataSnap.role?.toLowerCase().trim() || "client");
-                  setUserZone(dataSnap.sectorZone || dataSnap.zone || "");
-                } else {
-                  try {
-                    const cs = await getDoc(doc(db, "coursiers", firebaseUser.uid));
-                    setRole(cs.exists() ? "coursier" : "client");
-                    setUserZone("");
-                  } catch {
-                    setRole("client");
-                    setUserZone("");
-                  }
-                }
-                setLoading(false);
-              }
-            },
-            async (error) => {
-              console.warn("onSnapshot réinitialisé ou bloqué, code :", error.code);
-              if (unsubscribeRole) {
-                unsubscribeRole();
-                unsubscribeRole = null;
-              }
-              if (!isSubscribed) return;
-
-              try {
-                const snap = await waitForDoc();
-                if (!isSubscribed) return;
-                if (snap?.exists()) {
-                  const dataSnap = snap.data();
-                  setRole(dataSnap.role?.toLowerCase().trim() || "client");
-                  setUserZone(dataSnap.sectorZone || dataSnap.zone || "");
-                } else {
-                  setRole("client");
-                  setUserZone("");
-                }
-              } catch (err) {
-                console.error("Échec critique du fallback :", err);
                 setRole("client");
                 setUserZone("");
-              } finally {
-                setLoading(false);
               }
+              setLoading(false);
+            },
+            (error) => {
+              console.warn("Erreur snapshot utilisateur :", error);
+              if (!isSubscribed) return;
+              setRole("client");
+              setUserZone("");
+              setLoading(false);
             }
           );
         }
@@ -225,7 +176,6 @@ export default function App() {
   }, [setupNotifications]);
 
   const rootRedirect = () => {
-    if (role === "loading") return <div className="min-h-screen bg-slate-900" />;
     if (!user) return <Navigate to="/acces" replace />;
     if (role === "admin") return <Navigate to="/admin-home" replace />;
     if (role === "livreur") return <Navigate to="/livreur-home" replace />;
@@ -240,12 +190,26 @@ export default function App() {
     return <Navigate to="/client-home" replace />;
   };
 
+  // Écran de chargement global pour empêcher la page blanche au F5
+  if (loading || role === "loading") {
+    return (
+      <div className="fixed inset-0 z-[3000] flex flex-col items-center justify-center bg-white/90 backdrop-blur-sm transition-all duration-300">
+        <div className="loader" style={{ position: 'relative', width: '100px', height: '100px' }}>
+          <div className="item1"></div>
+          <div className="item2"></div>
+          <div className="item3"></div>
+        </div>
+        <p className="mt-16 text-xs font-bold tracking-widest uppercase text-slate-500">Chargement de votre session...</p>
+      </div>
+    );
+  }
+
   return (
     <CartProvider>
       <div className="min-h-screen antialiased bg-slate-50 text-slate-800">
         <ToastContainer position="top-center" autoClose={3500} limit={1} closeButton={false} />
 
-        {(isAssignPage || isCoursierPage ||  isPayerCommissionPage) &&
+        {(isAssignPage || isCoursierPage || isPayerCommissionPage) &&
           role !== "admin" && (
             <button
               onClick={() => contactAssistance()}
@@ -256,346 +220,349 @@ export default function App() {
             </button>
           )}
 
-        {loading ? (
-          <div className="fixed inset-0 z-[3000] flex flex-col items-center justify-center bg-white/80 backdrop-blur-sm transition-all duration-300">
-            <div className="relative flex items-center justify-center">
-              <Loader2 className="w-12 h-12 text-emerald-600 animate-spin" />
-              <div className="absolute w-12 h-12 border rounded-full border-emerald-600/20 animate-ping" />
-            </div>
-          </div>
-        ) : (
-          <Routes>
-            <Route path="/" element={rootRedirect()} />
+        <Routes>
+          <Route path="/" element={rootRedirect()} />
 
-            {/* Auth */}
-            <Route path="/acces" element={<PageAcces />} />
-            <Route path="/login-client" element={<LoginClient />} />
-            <Route path="/login-marketplace" element={<LoginMarketplace />} />
-            <Route path="/login-livreur/:zone" element={<LoginLivreurSecteurs />} />
-            <Route path="/login-livreur" element={<LoginLivreurSecteurs />} />
-            <Route path="/login-coursier" element={<LoginCoursier />} />
-            <Route path="/admin-login" element={<AdminLogin />} />
-            <Route path="/vendeur-login" element={<VendeurLogin />} />
-            <Route path="/vendeur-signup" element={<VendeurSignup />} />
-            <Route path="/inscription-client" element={<PageInscriptionClient />} />
-            <Route path="/inscription-coursier" element={<PageInscriptionCoursier />} />
-            <Route path="/register-livreur/:zone" element={<InscriptionLivreurSecteurs />} />
-            <Route path="/register-livreur" element={<InscriptionLivreurSecteurs />} />
+          {/* Auth */}
+          <Route path="/acces" element={<PageAcces />} />
+          <Route path="/login-client" element={<LoginClient />} />
+          <Route path="/login-marketplace" element={<LoginMarketplace />} />
+          <Route path="/login-livreur/:zone" element={<LoginLivreurSecteurs />} />
+          <Route path="/login-livreur" element={<LoginLivreurSecteurs />} />
+          <Route path="/login-coursier" element={<LoginCoursier />} />
+          <Route path="/admin-login" element={<AdminLogin />} />
+          <Route path="/vendeur-login" element={<VendeurLogin />} />
+          <Route path="/vendeur-signup" element={<VendeurSignup />} />
+          <Route path="/inscription-client" element={<PageInscriptionClient />} />
+          <Route path="/inscription-coursier" element={<PageInscriptionCoursier />} />
+          <Route path="/register-livreur/:zone" element={<InscriptionLivreurSecteurs />} />
+          <Route path="/register-livreur" element={<InscriptionLivreurSecteurs />} />
 
-            {/* Client & Services */}
-            <Route
-              path="/client-home"
-              element={
-                <ProtectedRoute
-                  allow={["client", "admin", "vendeur", "coursier", "guest"]}
-                  userRole={role}
-                  userZone={userZone}
-                >
-                  <ClientHome />
-                </ProtectedRoute>
-              }
-            />
+          {/* Client & Services */}
+          <Route
+            path="/client-home"
+            element={
+              <ProtectedRoute
+                allow={["client", "admin", "vendeur", "coursier", "guest"]}
+                userRole={role}
+                userZone={userZone}
+              >
+                <ClientHome />
+              </ProtectedRoute>
+            }
+          />
 
-            {/* Routes du Marché protégées */}
-            <Route 
-              path="/marketplace" 
-              element={
-                <ProtectedRoute 
-                  allow={["client", "livreur", "livreur-externe", "admin", "vendeur", "guest"]} 
-                  userRole={role} 
-                  userZone={userZone}
-                >
-                  <MarketplaceFull />
-                </ProtectedRoute>
-              } 
-            />
-            <Route 
-              path="/marketplace-full" 
-              element={
-                <ProtectedRoute 
-                  allow={["client", "livreur", "livreur-externe", "admin", "vendeur", "guest"]} 
-                  userRole={role} 
-                  userZone={userZone}
-                >
-                  <MarketplaceFull />
-                </ProtectedRoute>
-              } 
-            />
+          {/* Routes du Marché */}
+          <Route 
+            path="/marketplace" 
+            element={
+              <ProtectedRoute 
+                allow={["client", "livreur", "livreur-externe", "admin", "vendeur", "guest"]} 
+                userRole={role} 
+                userZone={userZone}
+              >
+                <MarketplaceFull />
+              </ProtectedRoute>
+            } 
+          />
+          <Route 
+            path="/marketplace-full" 
+            element={
+              <ProtectedRoute 
+                allow={["client", "livreur", "livreur-externe", "admin", "vendeur", "guest"]} 
+                userRole={role} 
+                userZone={userZone}
+              >
+                <MarketplaceFull />
+              </ProtectedRoute>
+            } 
+          />
 
-            <Route path="/product/:id" element={<ProductDetails />} />
-            <Route path="/cart" element={<CartPage />} />
-            <Route path="/dedomagement" element={<Dedomagement />} />
-            <Route path="/negociation" element={<Negociation />} />
+          <Route path="/product/:id" element={<ProductDetails />} />
+          <Route path="/cart" element={<CartPage />} />
+          <Route path="/dedomagement" element={<Dedomagement />} />
+          <Route path="/negociation" element={<Negociation />} />
 
-            <Route path="/store" element={<StorePage />} />
-            <Route path="/store/:vendorId" element={<StorePage />} />
-            <Route path="/store/:vendorId/:productId" element={<StorePage />} />
+          <Route path="/store" element={<StorePage />} />
+          <Route path="/store/:vendorId" element={<StorePage />} />
+          <Route path="/store/:vendorId/:productId" element={<StorePage />} />
 
-            <Route
-              path="/supermarket"
-              element={
-                <ProtectedRoute allow={["client", "admin"]} userRole={role} userZone={userZone}>
-                  <SupermarketPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/resto"
-              element={
-                <ProtectedRoute allow={["client", "admin"]} userRole={role} userZone={userZone}>
-                  <RestoPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/fast-food"
-              element={
-                <ProtectedRoute allow={["client", "admin"]} userRole={role} userZone={userZone}>
-                  <FastFoodPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/sante"
-              element={
-                <ProtectedRoute allow={["client", "admin"]} userRole={role} userZone={userZone}>
-                  <Sante />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/vtc"
-              element={
-                <ProtectedRoute allow={["client", "admin"]} userRole={role} userZone={userZone}>
-                  <VehiculePage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/immobilier"
-              element={
-                <ProtectedRoute allow={["client", "admin"]} userRole={role} userZone={userZone}>
-                  <ImmobilierPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/vehicule"
-              element={
-                <ProtectedRoute allow={["client", "admin"]} userRole={role} userZone={userZone}>
-                  <VehiculePage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/mes-courses"
-              element={
-                <ProtectedRoute allow={["client", "admin"]} userRole={role} userZone={userZone}>
-                  <MesCourses />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/profil-client"
-              element={
-                <ProtectedRoute allow={["client", "admin"]} userRole={role} userZone={userZone}>
-                  <ProfilClient />
-                </ProtectedRoute>
-              }
-            />
-            <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+          <Route
+            path="/supermarket"
+            element={
+              <ProtectedRoute allow={["client", "admin"]} userRole={role} userZone={userZone}>
+                <SupermarketPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/resto"
+            element={
+              <ProtectedRoute allow={["client", "admin"]} userRole={role} userZone={userZone}>
+                <RestoPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/fast-food"
+            element={
+              <ProtectedRoute allow={["client", "admin"]} userRole={role} userZone={userZone}>
+                <FastFoodPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/sante"
+            element={
+              <ProtectedRoute allow={["client", "admin"]} userRole={role} userZone={userZone}>
+                <Sante />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/vtc"
+            element={
+              <ProtectedRoute allow={["client", "admin"]} userRole={role} userZone={userZone}>
+                <VehiculePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/immobilier"
+            element={
+              <ProtectedRoute allow={["client", "admin"]} userRole={role} userZone={userZone}>
+                <ImmobilierPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/vehicule"
+            element={
+              <ProtectedRoute allow={["client", "admin"]} userRole={role} userZone={userZone}>
+                <VehiculePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/mes-courses"
+            element={
+              <ProtectedRoute allow={["client", "admin"]} userRole={role} userZone={userZone}>
+                <MesCourses />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/profil-client"
+            element={
+              <ProtectedRoute allow={["client", "admin"]} userRole={role} userZone={userZone}>
+                <ProfilClient />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/privacy-policy" element={<PrivacyPolicy />} />
 
-            {/* Confirmations & Suivi */}
-            <Route path="/confirmation" element={<PageConfirmation />} />
-            <Route path="/page-confirmation" element={<PageConfirmation />} />
-            <Route path="/tracking/:id" element={<Tracking />} />
-            <Route path="/success" element={<SuccessPage />} />
-            <Route path="/confirmation-market" element={<ConfirmationMarket />} />
-            <Route path="/cart-course/:orderId" element={<CartCourseWeb />} />
+          {/* Confirmations & Suivi */}
+          <Route path="/confirmation" element={<PageConfirmation />} />
+          <Route path="/page-confirmation" element={<PageConfirmation />} />
+          <Route path="/tracking/:id" element={<Tracking />} />
+          <Route path="/success" element={<SuccessPage />} />
+          <Route path="/confirmation-market" element={<ConfirmationMarket />} />
+          <Route path="/cart-course/:orderId" element={<CartCourseWeb />} />
 
-            {/* Paiement commission (lien WhatsApp — accès public) */}
-            <Route path="/payer-commission" element={<PayerCommission />} />
+          {/* Paiement commission */}
+          <Route path="/payer-commission" element={<PayerCommission />} />
 
-            {/* Livreurs / Coursiers */}
-            <Route
-              path="/espace-coursier"
-              element={
-                <ProtectedRoute allow={["coursier", "admin"]} userRole={role} userZone={userZone}>
-                  <EspaceCoursier />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/profil-livreur"
-              element={
-                <ProtectedRoute
-                  allow={["livreur", "livreur-externe", "coursier", "admin"]}
-                  userRole={role}
-                  userZone={userZone}
-                >
-                  <ProfilLivreur />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/upload-recu"
-              element={
-                <ProtectedRoute
-                  allow={["livreur", "livreur-externe", "coursier", "vendeur", "admin"]}
-                  userRole={role}
-                  userZone={userZone}
-                >
-                  <UploadRecu />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/livreur-home"
-              element={
-                <ProtectedRoute allow={["livreur", "admin"]} userRole={role} userZone={userZone}>
-                  <LivreurExterne />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/livreur-secteur/:zone"
-              element={
-                <ProtectedRoute allow={["livreur-externe", "admin"]} userRole={role} userZone={userZone}>
-                  <LivreurExterne />
-                </ProtectedRoute>
-              }
-            />
+          {/* Livreurs / Coursiers */}
+          <Route
+            path="/espace-coursier"
+            element={
+              <ProtectedRoute allow={["coursier", "admin"]} userRole={role} userZone={userZone}>
+                <EspaceCoursier />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/profil-livreur"
+            element={
+              <ProtectedRoute
+                allow={["livreur", "livreur-externe", "coursier", "admin"]}
+                userRole={role}
+                userZone={userZone}
+              >
+                <ProfilLivreur />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/upload-recu"
+            element={
+              <ProtectedRoute
+                allow={["livreur", "livreur-externe", "coursier", "vendeur", "admin"]}
+                userRole={role}
+                userZone={userZone}
+              >
+                <UploadRecu />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/livreur-home"
+            element={
+              <ProtectedRoute allow={["livreur", "admin"]} userRole={role} userZone={userZone}>
+                <LivreurExterne />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/livreur-secteur/:zone"
+            element={
+              <ProtectedRoute allow={["livreur-externe", "admin"]} userRole={role} userZone={userZone}>
+                <LivreurExterne />
+              </ProtectedRoute>
+            }
+          />
 
-            {/* Vendeur */}
-            <Route
-              path="/vendeur-dashboard"
-              element={
-                <ProtectedRoute allow={["vendeur", "admin"]} userRole={role} userZone={userZone}>
-                  <VendeurDashboard />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/historique-gains"
-              element={
-                <ProtectedRoute
-                  allow={["livreur", "livreur-externe", "coursier", "admin"]}
-                  userRole={role}
-                  userZone={userZone}
-                >
-                  <HistoriqueGains />
-                </ProtectedRoute>
-              }
-            />
+          {/* Vendeur */}
+          <Route
+            path="/vendeur-dashboard"
+            element={
+              <ProtectedRoute allow={["vendeur", "admin"]} userRole={role} userZone={userZone}>
+                <VendeurDashboard />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/historique-gains"
+            element={
+              <ProtectedRoute
+                allow={["livreur", "livreur-externe", "coursier", "admin"]}
+                userRole={role}
+                userZone={userZone}
+              >
+                <HistoriqueGains />
+              </ProtectedRoute>
+            }
+          />
 
-            {/* Admin */}
-            <Route
-              path="/assignation-automatique/:orderId"
-              element={
-                <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
-                  <AssignationAutomatique />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/assignation-coursier/:orderId"
-              element={
-                <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
-                  <AssignationCoursier />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/admin-home"
-              element={
-                <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
-                  <AdminHome />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/admin/print-qr"
-              element={
-                <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
-                  <PrintableQrPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/gestion-livreurs"
-              element={
-                <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
-                  <GestionLivreurs />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/gestion-clients"
-              element={
-                <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
-                  <GestionClients />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/gestion-jetons"
-              element={
-                <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
-                  <GestionJetons />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/gestion-connexions"
-              element={
-                <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
-                  <GestionConnexions />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/admin-frauds"
-              element={
-                <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
-                  <AdminFraudDashboard />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/admin-proofs"
-              element={
-                <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
-                  <AdminProofs />
-                </ProtectedRoute>
-              }
-            />
-            
-            {/* Routes Admin Inbox & Messageries */}
-            <Route 
-              path="/admin/inbox" 
-              element={
-                <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
-                  <AdminInbox />
-                </ProtectedRoute>
-              } 
-            />
+          {/* Admin */}
+          <Route
+            path="/assignation-automatique/:orderId"
+            element={
+              <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
+                <AssignationAutomatique />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/assignation-coursier/:orderId"
+            element={
+              <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
+                <AssignationCoursier />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin-home"
+            element={
+              <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
+                <AdminHome />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/print-qr"
+            element={
+              <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
+                <PrintableQrPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/gestion-livreurs"
+            element={
+              <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
+                <GestionLivreurs />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/gestion-clients"
+            element={
+              <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
+                <GestionClients />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/gestion-jetons"
+            element={
+              <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
+                <GestionJetons />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/gestion-connexions"
+            element={
+              <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
+                <GestionConnexions />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin-frauds"
+            element={
+              <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
+                <AdminFraudDashboard />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin-proofs"
+            element={
+              <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
+                <AdminProofs />
+              </ProtectedRoute>
+            }
+          />
+          
+          {/* Messageries */}
+          <Route 
+            path="/admin/inbox" 
+            element={
+              <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
+                <AdminInbox />
+              </ProtectedRoute>
+            } 
+          />
 
-            
-<Route path="/payer-vendeur" element={<PayerVendeur />} />
-<Route path="/payer-vendeur/:vendeurId" element={<PayerVendeur />} />
-            <Route path="/client/boite-de-reception" element={<ClientInbox clientId={user ? user.uid : null} />} />
-            <Route path="/livreur/inbox" element={<LivreurInbox currentUser={user} />} />
-            <Route path="/vendeur/inbox" element={<VendeurInbox currentUser={user} />} />
+          {/* Paiement Vendeur */}
+          <Route path="/payer-vendeur" element={<PayerVendeur />} />
+          <Route path="/payer-vendeur/:vendeurId" element={<PayerVendeur />} />
 
-            {/* Outils */}
-            <Route path="/cgu-modal" element={<CGUModal />} />
-            <Route path="/gps-diagnostic" element={<GpsDiagnostic />} />
-            <Route path="/migration-gps" element={<MigrationGPS />} />
-            <Route path="/emergency-offline" element={<ForceOfflineEmergency />} />
+          <Route 
+            path="/client/boite-de-reception" 
+            element={
+              <ProtectedRoute 
+                allow={["client", "admin", "vendeur", "coursier", "guest"]} 
+                userRole={role} 
+                userZone={userZone}
+              >
+                <ClientInbox />
+              </ProtectedRoute>
+            } 
+          />
+          <Route path="/livreur/inbox" element={<LivreurInbox currentUser={user} />} />
+          <Route path="/vendeur/inbox" element={<VendeurInbox currentUser={user} />} />
 
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        )}
+          {/* Outils */}
+          <Route path="/cgu-modal" element={<CGUModal />} />
+          <Route path="/gps-diagnostic" element={<GpsDiagnostic />} />
+          <Route path="/migration-gps" element={<MigrationGPS />} />
+          <Route path="/emergency-offline" element={<ForceOfflineEmergency />} />
+
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
       </div>
     </CartProvider>
   );

@@ -13,8 +13,10 @@ import {
   ShieldCheck, Trash2,
   UserPlus,
   X,
-  AlertCircle,
-  ShieldAlert
+  ShieldAlert,
+  Navigation,
+  Loader2,
+  Store
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -31,7 +33,6 @@ import qrCodeImg from '../assets/ton-qr-wave.png';
 function hashOrMaskData(str) {
   if (!str) return '';
   const clean = String(str).trim();
-  // Masquage visuel sécurisé (ex: 07 78 ** ** 56)
   if (clean.length > 4) {
     return clean.slice(0, 3) + '****' + clean.slice(-2);
   }
@@ -41,13 +42,12 @@ function hashOrMaskData(str) {
 // Détermination du statut initial selon le type de commande
 const determineInitialStatus = (type) => {
   if (type === 'supermarche') {
-    return 'en_attente_commission'; // Réservé uniquement aux supermarchés
+    return 'en_attente_commission';
   }
-  // Pour les boutiques (pas de commission, en attente du paiement de l'article)
   return 'attente_livreur'; 
 };
 
-// --- FONCTION UTILITAIRE POUR LA NOTIFICATION AUTOMATIQUE DANS LA BOÎTE DE RÉCEPTION ---
+// --- NOTIFICATION AUTOMATIQUE DANS LA BOÎTE DE RÉCEPTION ---
 async function creerNotificationAutomatique(orderId, userId) {
   try {
     await addDoc(collection(db, 'inAppMessages'), {
@@ -55,7 +55,7 @@ async function creerNotificationAutomatique(orderId, userId) {
       senderId: 'system_mambo',
       senderName: 'Mambo - Assistant Automatique',
       receiverId: userId,
-      text: `Votre commande ${orderId} a bien été enregistrée et envoyée au vendeur. Mambo vous informera ici de l'évolution de votre course en temps réel.`,
+      text: `Votre commande ${orderId} a bien été enregistrée et transmise. Mambo vous informera ici de l'évolution de votre livraison.`,
       timestamp: serverTimestamp(),
       read: false
     });
@@ -66,7 +66,6 @@ async function creerNotificationAutomatique(orderId, userId) {
 
 export default function CartPage() {
   const navigate = useNavigate();
-
   const { cart, removeFromCart, clearCart } = useCart();
 
   const [isProcessing, setIsProcessing] = useState(false);
@@ -74,101 +73,88 @@ export default function CartPage() {
   const [userProfile, setUserProfile] = useState(null);
   const [showWaveModal, setShowWaveModal] = useState(false);
   const [activeTab, setActiveTab] = useState('link');
-  const [currentOrderDocId, setCurrentOrderDocId] = useState(null);
+  const [currentOrderDocIds, setCurrentOrderDocIds] = useState([]);
 
-  // Enseigne active
-  const [selectedVendorId, setSelectedVendorId] = useState(null);
-  // Statut vérification vendeur (anti dropshipping)
-  const [vendorStatus, setVendorStatus] = useState(null); 
-  const [loadingVendor, setLoadingVendor] = useState(false);
+  // Filtrage ou mode multi-boutique
+  const [selectedVendorId, setSelectedVendorId] = useState('ALL'); 
+  const [vendorsStatusMap, setVendorsStatusMap] = useState({});
+  const [loadingVendors, setLoadingVendors] = useState(false);
 
   // COD
   const [payOnDelivery, setPayOnDelivery] = useState(false);
 
-  // Infos livraison
+  // Infos livraison & GPS Carte
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [deliveryName, setDeliveryName] = useState('');
   const [deliveryPhone, setDeliveryPhone] = useState('');
+  const [userGps, setUserGps] = useState({ lat: null, lng: null });
+  const [isLocating, setIsLocating] = useState(false);
 
-  const availableVendors = useMemo(() => {
+  // Regroupement des articles par boutique dans le panier
+  const vendorsInCart = useMemo(() => {
     const map = new Map();
     cart.forEach(item => {
       const vId = item.vendorId || item.vendeurId || 'default';
       const vName = item.nomBoutique || "Boutique Partenaire";
       if (!map.has(vId)) {
-        map.set(vId, { id: vId, name: vName, count: 0 });
+        map.set(vId, { id: vId, name: vName, items: [], total: 0 });
       }
-      map.get(vId).count += 1;
+      const vendorObj = map.get(vId);
+      vendorObj.items.push(item);
+      vendorObj.total += Number(item.prix || 0) * (item.quantity || 1);
     });
     return Array.from(map.values());
   }, [cart]);
 
+  // Récupération des statuts de toutes les boutiques présentes dans le panier
   useEffect(() => {
-    if (availableVendors.length > 0) {
-      if (!selectedVendorId || !availableVendors.some(v => v.id === selectedVendorId)) {
-        setSelectedVendorId(availableVendors[0].id);
-      }
-    } else {
-      setSelectedVendorId(null);
-    }
-  }, [availableVendors, selectedVendorId]);
-
-  // Charger isVerified du vendeur sélectionné
-  useEffect(() => {
-    if (!selectedVendorId || selectedVendorId === 'default') {
-      setVendorStatus(null);
+    if (vendorsInCart.length === 0) {
+      setVendorsStatusMap({});
       return;
     }
 
     let cancelled = false;
-    setLoadingVendor(true);
+    setLoadingVendors(true);
 
     (async () => {
-      try {
-        const snap = await getDoc(doc(db, 'users', selectedVendorId));
-        if (cancelled) return;
-        if (snap.exists()) {
-          const d = snap.data();
-          setVendorStatus({
-            isVerified: d.isVerified === true,
-            pendingAdminReview: d.pendingAdminReview === true,
-            nomBoutique: d.nomBoutique || d.enseigne || '',
-            categorie: d.categorie || '',
-            isActive: d.isActive !== false,
-            legalCertified: d.legalCertified === true,
-          });
-        } else {
-          setVendorStatus({
-            isVerified: false,
-            pendingAdminReview: true,
-            nomBoutique: '',
-            categorie: '',
-            isActive: false,
-            legalCertified: false,
-          });
+      const newStatusMap = {};
+      for (const vendor of vendorsInCart) {
+        if (vendor.id === 'default') {
+          newStatusMap[vendor.id] = { isVerified: true, isActive: true, legalCertified: false };
+          continue;
         }
-      } catch (e) {
-        console.warn('Erreur statut vendeur:', e);
-        if (!cancelled) {
-          setVendorStatus({
-            isVerified: false,
-            pendingAdminReview: true,
-            nomBoutique: '',
-            categorie: '',
-            isActive: false,
-            legalCertified: false,
-          });
+        try {
+          const snap = await getDoc(doc(db, 'users', vendor.id));
+          if (snap.exists()) {
+            const d = snap.data();
+            newStatusMap[vendor.id] = {
+              isVerified: d.isVerified === true,
+              pendingAdminReview: d.pendingAdminReview === true,
+              nomBoutique: d.nomBoutique || d.enseigne || vendor.name,
+              categorie: d.categorie || '',
+              isActive: d.isActive !== false,
+              legalCertified: d.legalCertified === true,
+            };
+          } else {
+            newStatusMap[vendor.id] = { isVerified: false, isActive: false, legalCertified: false };
+          }
+        } catch (e) {
+          console.warn(`Erreur statut vendeur ${vendor.id}:`, e);
+          newStatusMap[vendor.id] = { isVerified: false, isActive: false, legalCertified: false };
         }
-      } finally {
-        if (!cancelled) setLoadingVendor(false);
+      }
+      if (!cancelled) {
+        setVendorsStatusMap(newStatusMap);
+        setLoadingVendors(false);
       }
     })();
 
     return () => { cancelled = true; };
-  }, [selectedVendorId]);
+  }, [vendorsInCart]);
 
+  // Articles affichés en fonction de l'onglet/vendeur sélectionné
   const filteredCart = useMemo(() => {
-    if (!selectedVendorId) return cart;
+    if (selectedVendorId === 'ALL') return cart;
     return cart.filter(item => {
       const vId = item.vendorId || item.vendeurId || 'default';
       return vId === selectedVendorId;
@@ -181,39 +167,35 @@ export default function CartPage() {
     return filteredCart.reduce((acc, item) => acc + (Number(item.prix || 0) * (item.quantity || 1)), 0);
   }, [filteredCart]);
 
-  const isSupermarketOrder = useMemo(() =>
-    filteredCart.some(item =>
-      (item.type || "").toLowerCase() === "supermarche" ||
-      (item.categorie || "").toLowerCase().includes("supermarche") ||
-      (item.nomBoutique || "").toUpperCase().includes("SUPER") ||
-      (item.nomBoutique || "").toUpperCase().includes("MARCHE")
-    ) || (vendorStatus?.categorie || "").toLowerCase().includes("supermarche"),
-    [filteredCart, vendorStatus]);
+  // Vérification de la validité des vendeurs
+  const activeVendorsList = useMemo(() => {
+    if (selectedVendorId === 'ALL') return vendorsInCart;
+    return vendorsInCart.filter(v => v.id === selectedVendorId);
+  }, [vendorsInCart, selectedVendorId]);
 
-  // Paiement autorisé uniquement si vendeur vérifié
-  const vendorAllowed = useMemo(() => {
-    if (!selectedVendorId || selectedVendorId === 'default') return true;
-    if (loadingVendor) return false;
-    if (!vendorStatus) return false;
-    return vendorStatus.isVerified === true && vendorStatus.isActive !== false;
-  }, [selectedVendorId, vendorStatus, loadingVendor]);
+  const allVendorsAllowed = useMemo(() => {
+    if (loadingVendors || activeVendorsList.length === 0) return false;
+    return activeVendorsList.every(v => {
+      const st = vendorsStatusMap[v.id];
+      if (!st) return false;
+      return st.isVerified && st.isActive;
+    });
+  }, [activeVendorsList, vendorsStatusMap, loadingVendors]);
 
-  // Boutique autorisée à vendre, mais n'ayant pas fourni ses documents légaux (Raison sociale
-  // + RCCM) : elle reste éligible, mais UNIQUEMENT au paiement à la livraison (le client ne doit
-  // jamais payer par Wave à l'avance à une boutique non certifiée).
-  const vendorCertified = vendorStatus?.legalCertified === true;
+  // Si au moins une boutique active n'est pas certifiée légalement -> COD obligatoire
   const forceCodOnly = useMemo(() => {
-    if (!selectedVendorId || selectedVendorId === 'default') return false;
-    if (!vendorAllowed) return false;
-    return !vendorCertified;
-  }, [selectedVendorId, vendorAllowed, vendorCertified]);
+    if (loadingVendors || !allVendorsAllowed) return false;
+    return activeVendorsList.some(v => {
+      const st = vendorsStatusMap[v.id];
+      return !st?.legalCertified;
+    });
+  }, [activeVendorsList, vendorsStatusMap, loadingVendors, allVendorsAllowed]);
 
-  // Boutique non certifiée : le paiement à la livraison est imposé (pas de choix possible).
   useEffect(() => {
     if (forceCodOnly && !payOnDelivery) setPayOnDelivery(true);
   }, [forceCodOnly, payOnDelivery]);
 
-  // Chargement du profil du CLIENT connecté
+  // Chargement profil client
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (u) => {
       setUser(u);
@@ -240,6 +222,10 @@ export default function CartPage() {
           setDeliveryName(resolvedClientName);
           setDeliveryPhone(resolvedClientPhone);
           setDeliveryAddress(resolvedClientAddress);
+
+          if (data.geoloc && data.geoloc.lat && data.geoloc.lng) {
+            setUserGps({ lat: data.geoloc.lat, lng: data.geoloc.lng });
+          }
         }
       } catch (e) {
         console.warn('Erreur chargement profil client :', e);
@@ -248,9 +234,30 @@ export default function CartPage() {
     return unsubscribe;
   }, []);
 
+  // Géolocalisation directe sur la carte
+  const handleGetLocation = () => {
+    if (!navigator.geolocation) return toast.error("La géolocalisation n'est pas supportée par votre navigateur.");
+    setIsLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserGps({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude
+        });
+        setIsLocating(false);
+        toast.success("Position GPS enregistrée sur la carte !");
+      },
+      (err) => {
+        setIsLocating(false);
+        console.error("Erreur GPS:", err);
+        toast.error("Impossible de récupérer votre position GPS actuelle.");
+      },
+      { enableHighAccuracy: true }
+    );
+  };
+
   const buildRecipientFields = () => {
-    const profileName = userProfile?.nomComplet || userProfile?.fullName || userProfile?.name || userProfile?.nom || '';
-    
+    const profileName = userProfile?.nomComplet || userProfile?.fullName || userProfile?.name || '';
     const clientName = deliveryName.trim() || profileName || user?.displayName || 'Client Mambo';
     const clientPhone = deliveryPhone.trim() || userProfile?.telephone || userProfile?.phone || user?.phoneNumber || '';
     const address = deliveryAddress.trim();
@@ -266,30 +273,28 @@ export default function CartPage() {
     };
   };
 
-  // Écoute de validation du paiement Wave & Redirection
+  // Écoute de la confirmation de paiement Wave pour le panier
   useEffect(() => {
-    if (!currentOrderDocId) return;
+    if (currentOrderDocIds.length === 0) return;
 
-    const unsub = onSnapshot(doc(db, "orders", currentOrderDocId), (docSnap) => {
-      if (docSnap.exists()) {
-        const orderData = docSnap.data();
-
-        if (orderData.status === "en_attente_coursier" || orderData.status === "paye") {
-          setIsProcessing(false);
-          setShowWaveModal(false);
-
-          if (typeof confetti === 'function') confetti({ particleCount: 150, spread: 70 });
-          if (typeof clearCart === 'function') clearCart();
-
-          toast.success("Paiement validé ! Le vendeur va préparer votre commande et faire appel à un livreur.");
-
-          navigate('/client-home');
+    const unsubs = currentOrderDocIds.map(docId => {
+      return onSnapshot(doc(db, "orders", docId), (docSnap) => {
+        if (docSnap.exists()) {
+          const orderData = docSnap.data();
+          if (orderData.status === "en_attente_coursier" || orderData.status === "paye") {
+            setIsProcessing(false);
+            setShowWaveModal(false);
+            if (typeof confetti === 'function') confetti({ particleCount: 150, spread: 70 });
+            if (typeof clearCart === 'function') clearCart();
+            toast.success("Paiement validé ! Vos commandes ont été transmises aux vendeurs.");
+            navigate('/client-home');
+          }
         }
-      }
+      });
     });
 
-    return () => unsub();
-  }, [currentOrderDocId, navigate, clearCart]);
+    return () => unsubs.forEach(unsub => unsub());
+  }, [currentOrderDocIds, navigate, clearCart]);
 
   const ensureDeliveryInfo = () => {
     if (!deliveryAddress.trim()) {
@@ -304,15 +309,14 @@ export default function CartPage() {
   };
 
   const ensureVendorVerified = () => {
-    if (!vendorAllowed) {
-      toast.error(
-        "Cette boutique n'est pas encore validée par Mambo. Les paiements sont temporairement bloqués."
-      );
+    if (!allVendorsAllowed) {
+      toast.error("Une ou plusieurs boutiques sélectionnées ne sont pas validées par Mambo.");
       return false;
     }
     return true;
   };
 
+  // Traitement Paiement en Ligne : Génère une commande par boutique
   const handleInitiateOnlinePayment = async () => {
     if (!user || filteredCart.length === 0) return;
     if (!ensureDeliveryInfo()) return;
@@ -321,39 +325,47 @@ export default function CartPage() {
     setIsProcessing(true);
 
     try {
-      const orderRef = `MG-${Math.random().toString(36).toUpperCase().substring(2, 8)}`;
-      const vendorIds = [...new Set(filteredCart.map(i => i.vendorId || i.vendeurId).filter(Boolean))];
       const recipient = buildRecipientFields();
+      const createdDocIds = [];
+      const multiGroupId = `MULTI-${Math.random().toString(36).toUpperCase().substring(2, 8)}`;
 
-      const uniqueStores = [...new Set(filteredCart.map(i => i.nomBoutique).filter(Boolean))];
-      const exactNomBoutique = uniqueStores.length > 0 ? uniqueStores.join(', ') : (filteredCart[0]?.nomBoutique || "Boutique Partenaire");
+      for (const vendorGroup of activeVendorsList) {
+        const orderRef = `MG-${Math.random().toString(36).toUpperCase().substring(2, 8)}`;
+        const isSupermarket = vendorGroup.items.some(i => 
+          (i.type || "").toLowerCase() === "supermarche" ||
+          (i.categorie || "").toLowerCase().includes("supermarche")
+        );
+        const orderType = isSupermarket ? "supermarche" : "boutique";
 
-      const orderType = isSupermarketOrder ? "supermarche" : "boutique";
+        const orderData = {
+          orderId: orderRef,
+          groupId: activeVendorsList.length > 1 ? multiGroupId : null,
+          amount: vendorGroup.total,
+          status: determineInitialStatus(orderType),
+          userId: user.uid,
+          clientId: user.uid,
+          createdAt: serverTimestamp(),
+          items: vendorGroup.items,
+          type: orderType,
+          vendorIds: [vendorGroup.id],
+          vendorId: vendorGroup.id,
+          nomBoutique: vendorGroup.name,
+          vendorVerifiedAtOrder: true,
+          pickupLocation: { address: vendorGroup.name },
+          dropoffLocation: { 
+            address: recipient.deliveryAddress,
+            lat: userGps.lat,
+            lng: userGps.lng
+          },
+          ...recipient,
+        };
 
-      const orderData = {
-        orderId: orderRef,
-        amount: total,
-        status: determineInitialStatus(orderType),
-        userId: user.uid,
-        clientId: user.uid,
-        createdAt: serverTimestamp(),
-        items: [...filteredCart],
-        type: orderType,
-        vendorIds,
-        vendorId: vendorIds[0] || null,
-        nomBoutique: exactNomBoutique,
-        vendorVerifiedAtOrder: true,
-        pickupLocation: { address: exactNomBoutique },
-        dropoffLocation: { address: recipient.deliveryAddress },
-        ...recipient,
-      };
+        const docRef = await addDoc(collection(db, "orders"), orderData);
+        createdDocIds.push(docRef.id);
+        await creerNotificationAutomatique(orderRef, user.uid);
+      }
 
-      const docRef = await addDoc(collection(db, "orders"), orderData);
-      setCurrentOrderDocId(docRef.id);
-
-      // Notification automatique
-      await creerNotificationAutomatique(orderRef, user.uid);
-
+      setCurrentOrderDocIds(createdDocIds);
       setShowWaveModal(true);
     } catch (e) {
       console.error(e);
@@ -362,6 +374,7 @@ export default function CartPage() {
     }
   };
 
+  // Traitement Paiement à la livraison : Génère une commande par boutique
   const handleCashOnDelivery = async () => {
     if (!user || filteredCart.length === 0) return;
     if (!ensureDeliveryInfo()) return;
@@ -370,56 +383,65 @@ export default function CartPage() {
     setIsProcessing(true);
 
     try {
-      const orderRef = `MG-COD-${Math.random().toString(36).toUpperCase().substring(2, 8)}`;
-      const vendorIds = [...new Set(filteredCart.map(i => i.vendorId || i.vendeurId).filter(Boolean))];
       const recipient = buildRecipientFields();
-
       const safePhone = hashOrMaskData(recipient.clientPhone);
       const safeName = recipient.clientName ? recipient.clientName.charAt(0) + '***' : 'Client';
+      const multiGroupId = `MULTI-COD-${Math.random().toString(36).toUpperCase().substring(2, 8)}`;
+      const createdDocIds = [];
 
-      const uniqueStores = [...new Set(filteredCart.map(i => i.nomBoutique).filter(Boolean))];
-      const exactNomBoutique = uniqueStores.length > 0 ? uniqueStores.join(', ') : (filteredCart[0]?.nomBoutique || "Boutique Partenaire");
+      for (const vendorGroup of activeVendorsList) {
+        const orderRef = `MG-COD-${Math.random().toString(36).toUpperCase().substring(2, 8)}`;
+        const isSupermarket = vendorGroup.items.some(i => 
+          (i.type || "").toLowerCase() === "supermarche" ||
+          (i.categorie || "").toLowerCase().includes("supermarche")
+        );
+        const orderType = isSupermarket ? "supermarche" : "boutique";
 
-      const orderType = isSupermarketOrder ? "supermarche" : "boutique";
-      const courseRequested = true;
+        const orderData = {
+          orderId: orderRef,
+          groupId: activeVendorsList.length > 1 ? multiGroupId : null,
+          amount: vendorGroup.total,
+          status: "attente_livreur", 
+          userId: user.uid,
+          clientId: user.uid,
+          createdAt: serverTimestamp(),
+          items: vendorGroup.items,
+          type: orderType,
+          vendorIds: [vendorGroup.id],
+          vendorId: vendorGroup.id,
+          paymentMethod: "cash_on_delivery",
+          payOnDelivery: true,
+          note: "Paiement à la livraison",
+          nomBoutique: vendorGroup.name,
+          vendorVerifiedAtOrder: true,
+          courseRequested: true,
+          pickupLocation: { address: vendorGroup.name },
+          dropoffLocation: { 
+            address: recipient.deliveryAddress,
+            lat: userGps.lat,
+            lng: userGps.lng
+          },
+          ...recipient,
+          safeClientPhone: safePhone,
+          safeClientName: safeName,
+        };
 
-      const orderData = {
-        orderId: orderRef,
-        amount: total,
-        status: "attente_livreur", 
-        userId: user.uid,
-        clientId: user.uid,
-        createdAt: serverTimestamp(),
-        items: [...filteredCart],
-        type: orderType,
-        vendorIds,
-        vendorId: vendorIds[0] || null,
-        paymentMethod: "cash_on_delivery",
-        payOnDelivery: true,
-        note: "Paiement à la livraison",
-        nomBoutique: exactNomBoutique,
-        vendorVerifiedAtOrder: true,
-        courseRequested: courseRequested,
-        pickupLocation: { address: exactNomBoutique },
-        dropoffLocation: { address: recipient.deliveryAddress },
-        ...recipient,
-        safeClientPhone: safePhone,
-        safeClientName: safeName,
-      };
+        const docRef = await addDoc(collection(db, "orders"), orderData);
+        createdDocIds.push(docRef.id);
+        await creerNotificationAutomatique(orderRef, user.uid);
+      }
 
-      await addDoc(collection(db, "orders"), orderData);
-
-      // Notification automatique
-      await creerNotificationAutomatique(orderRef, user.uid);
-
-      toast.success("Commande créée ! Le vendeur va la préparer puis assigner un livreur.");
+      toast.success(
+        activeVendorsList.length > 1 
+          ? `${activeVendorsList.length} commandes créées et envoyées aux boutiques respectives !`
+          : "Commande enregistrée ! Le vendeur prépare votre colis."
+      );
 
       if (typeof clearCart === 'function') clearCart();
-
       navigate('/client-home');
     } catch (e) {
       console.error(e);
-      toast.error("Erreur lors de la création de la commande");
+      toast.error("Erreur lors de la création des commandes.");
     } finally {
       setIsProcessing(false);
     }
@@ -427,11 +449,11 @@ export default function CartPage() {
 
   const handleOpenWhatsAppAssist = () => {
     const phone = "2250778073456";
-    const text = encodeURIComponent(`Bonjour Mambo Assist, voici mon reçu de paiement Wave complet pour ma commande.`);
+    const text = encodeURIComponent(`Bonjour Mambo Assist, voici mon reçu de paiement Wave complet pour mes commandes.`);
     window.open(`https://wa.me/${phone}?text=${text}`, '_blank');
   };
 
-  const canCheckout = isAddressFilled && vendorAllowed && !loadingVendor;
+  const canCheckout = isAddressFilled && allVendorsAllowed && !loadingVendors;
 
   return (
     <div className="cart-page" style={{ height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -454,19 +476,35 @@ export default function CartPage() {
           </div>
         ) : (
           <>
-            {availableVendors.length > 1 && (
+            {/* SELECTION ET REGROUPEMENT DES BOUTIQUES */}
+            {vendorsInCart.length > 1 && (
               <div style={{ background: '#f8fafc', padding: '12px 16px', borderRadius: '16px', marginBottom: '16px', border: '1px solid #e2e8f0' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px', color: '#0284c7' }}>
-                  <AlertCircle size={16} />
+                  <Store size={18} />
                   <span style={{ fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                    Plusieurs enseignes détectées ({availableVendors.length})
+                    Commandes multi-boutiques ({vendorsInCart.length} enseignes)
                   </span>
                 </div>
                 <p style={{ fontSize: '11px', color: '#64748b', marginBottom: '10px', lineHeight: '1.4' }}>
-                  Pour garantir un traitement fluide, veuillez valider une seule enseigne à la fois :
+                  Votre panier contient des articles de plusieurs commerces. Vous pouvez passer la commande globale ou traiter boutique par boutique :
                 </p>
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  {availableVendors.map(vendor => {
+                  <button
+                    onClick={() => setSelectedVendorId('ALL')}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: '10px',
+                      fontSize: '12px',
+                      fontWeight: '700',
+                      border: selectedVendorId === 'ALL' ? '2px solid #0284c7' : '1px solid #cbd5e1',
+                      background: selectedVendorId === 'ALL' ? '#0284c7' : '#ffffff',
+                      color: selectedVendorId === 'ALL' ? '#ffffff' : '#334155',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Toutes ({cart.length})
+                  </button>
+                  {vendorsInCart.map(vendor => {
                     const isActive = vendor.id === selectedVendorId;
                     return (
                       <button
@@ -481,11 +519,9 @@ export default function CartPage() {
                           background: isActive ? '#0284c7' : '#ffffff',
                           color: isActive ? '#ffffff' : '#334155',
                           cursor: 'pointer',
-                          transition: 'all 0.2s ease',
-                          boxShadow: isActive ? '0 2px 4px rgba(2, 132, 199, 0.2)' : 'none'
                         }}
                       >
-                        {vendor.name} ({vendor.count})
+                        {vendor.name} ({vendor.items.length})
                       </button>
                     );
                   })}
@@ -493,7 +529,8 @@ export default function CartPage() {
               </div>
             )}
 
-            {!loadingVendor && selectedVendorId && selectedVendorId !== 'default' && !vendorAllowed && (
+            {/* AVERTISSEMENTS VALIDATION DES ENSEIGNES */}
+            {!loadingVendors && !allVendorsAllowed && (
               <div style={{
                 background: '#fef2f2',
                 border: '1.5px solid #fecaca',
@@ -507,38 +544,16 @@ export default function CartPage() {
                 <ShieldAlert size={22} color="#ef4444" style={{ flexShrink: 0, marginTop: 2 }} />
                 <div>
                   <p style={{ margin: 0, fontSize: 13, fontWeight: 900, color: '#991b1b' }}>
-                    Boutique en attente de validation Mambo
+                    Une ou plusieurs boutiques sont en attente de validation
                   </p>
                   <p style={{ margin: '6px 0 0', fontSize: 12, color: '#b91c1c', lineHeight: 1.45, fontWeight: 600 }}>
-                    {vendorStatus?.nomBoutique
-                      ? `« ${vendorStatus.nomBoutique} » n'a pas encore été vérifiée`
-                      : 'Cette enseigne n\'a pas encore été vérifiée'}
-                    {' '}(CNI{vendorStatus?.categorie?.toLowerCase?.().includes('supermarche') ? ' + RCCM' : ''}).
-                    Les paiements et commandes sont bloqués jusqu&apos;à validation admin.
+                    Les paiements et commandes pour ces enseignes sont bloqués jusqu'à validation par l'administration Mambo.
                   </p>
                 </div>
               </div>
             )}
 
-            {vendorAllowed && selectedVendorId && selectedVendorId !== 'default' && !loadingVendor && vendorCertified && (
-              <div style={{
-                background: '#f0fdf4',
-                border: '1px solid #bbf7d0',
-                borderRadius: 12,
-                padding: '10px 14px',
-                marginBottom: 12,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-              }}>
-                <ShieldCheck size={16} color="#16a34a" />
-                <span style={{ fontSize: 11, fontWeight: 800, color: '#15803d' }}>
-                  Boutique certifiée Mambo
-                </span>
-              </div>
-            )}
-
-            {forceCodOnly && !loadingVendor && (
+            {forceCodOnly && !loadingVendors && (
               <div style={{
                 background: '#fff7ed',
                 border: '1.5px solid #fed7aa',
@@ -552,18 +567,17 @@ export default function CartPage() {
                 <ShieldAlert size={20} color="#ea580c" style={{ flexShrink: 0, marginTop: 2 }} />
                 <div>
                   <p style={{ margin: 0, fontSize: 12, fontWeight: 900, color: '#9a3412' }}>
-                    Boutique non certifiée
+                    Paiement à la livraison imposed
                   </p>
                   <p style={{ margin: '6px 0 0', fontSize: 11.5, color: '#c2410c', lineHeight: 1.45, fontWeight: 600 }}>
-                    Cette boutique n&apos;a pas encore fourni ses documents légaux (Raison sociale + RCCM).
-                    Seul le <strong>paiement à la livraison</strong> est disponible pour cette commande.
-                    Ne payez par Wave qu&apos;<strong>en présence du livreur</strong> et
-                    <strong> après avoir vu le colis</strong>.
+                    Certaines enseignes de votre panier ne possèdent pas de certification légale.
+                    Seul le <strong>paiement à la livraison (COD)</strong> est disponible.
                   </p>
                 </div>
               </div>
             )}
 
+            {/* LISTE DES ARTICLES */}
             <div className="cart-items-list">
               {filteredCart.map((item, idx) => (
                 <div key={idx} className="cart-item-card premium-card">
@@ -574,7 +588,7 @@ export default function CartPage() {
                       <p style={{ fontSize: '11px', color: '#64748b', fontWeight: '600', marginBottom: '2px' }}>
                         Enseigne : {item.nomBoutique || "Boutique Partenaire"}
                       </p>
-                      <p>{item.quantity || 1} x {Number(item.prix).toLocaleString()} F</p>
+                      <p>{item.quantity || 1} x {Number(item.prix).toLocaleString()} F CFA</p>
                     </div>
                     <button onClick={() => removeFromCart(item)} className="trash-mini">
                       <Trash2 size={16} />
@@ -584,32 +598,56 @@ export default function CartPage() {
               ))}
             </div>
 
-            <section className="delivery-info-section" style={{ padding: '12px', background: '#fff', borderRadius: '16px', margin: '16px 0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '8px', color: '#475569' }}>
-                <MapPin size={18} />
-                <h4 style={{ margin: 0, fontSize: '12px', fontWeight: '700' }}>INFOS DE LIVRAISON (CLIENT)</h4>
+            {/* INFORMATIONS DE LIVRAISON ET CARTE GPS */}
+            <section className="delivery-info-section" style={{ padding: '14px', background: '#fff', borderRadius: '16px', margin: '16px 0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px', color: '#475569' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <MapPin size={18} color="#0284c7" />
+                  <h4 style={{ margin: 0, fontSize: '12px', fontWeight: '800' }}>ADRESSE & GÉOLOCALISATION CARTE</h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleGetLocation}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    background: userGps.lat ? '#f0fdf4' : '#f1f5f9',
+                    border: userGps.lat ? '1px solid #10b981' : '1px solid #cbd5e1',
+                    color: userGps.lat ? '#10b981' : '#475569',
+                    padding: '4px 8px',
+                    borderRadius: '8px',
+                    fontSize: '11px',
+                    fontWeight: '700',
+                    cursor: 'pointer'
+                  }}
+                >
+                  {isLocating ? <Loader2 size={13} className="animate-spin" /> : <Navigation size={13} />}
+                  {userGps.lat ? 'GPS OK' : 'Localiser'}
+                </button>
               </div>
+
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <input
                   type="text"
                   placeholder="Nom complet *"
                   value={deliveryName}
                   onChange={(e) => setDeliveryName(e.target.value)}
-                  style={{ padding: '8px 10px', borderRadius: '10px', border: '1px solid #e2e8f0', fontSize: '12px' }}
+                  style={{ padding: '10px', borderRadius: '10px', border: '1px solid #e2e8f0', fontSize: '12px' }}
                 />
                 <input
                   type="tel"
                   placeholder="Numéro de téléphone *"
                   value={deliveryPhone}
                   onChange={(e) => setDeliveryPhone(e.target.value)}
-                  style={{ padding: '8px 10px', borderRadius: '10px', border: '1px solid #e2e8f0', fontSize: '12px' }}
+                  style={{ padding: '10px', borderRadius: '10px', border: '1px solid #e2e8f0', fontSize: '12px' }}
                 />
                 <input
                   type="text"
-                  placeholder="Adresse de livraison *"
+                  placeholder="Adresse précise de livraison (Repère, Rue, Quartier) *"
                   value={deliveryAddress}
                   onChange={(e) => setDeliveryAddress(e.target.value)}
-                  style={{ padding: '8px 10px', borderRadius: '10px', border: '1px solid #e2e8f0', fontSize: '12px' }}
+                  style={{ padding: '10px', borderRadius: '10px', border: '1px solid #e2e8f0', fontSize: '12px' }}
                 />
               </div>
             </section>
@@ -617,6 +655,7 @@ export default function CartPage() {
         )}
       </main>
 
+      {/* FOOTER FIXE DE COMMANDE */}
       {cart.length > 0 && (
         <div style={{
           position: 'fixed',
@@ -632,17 +671,17 @@ export default function CartPage() {
           <div style={{ maxWidth: '600px', margin: '0 auto' }}>
             <div className="cart-summary-section" style={{ margin: 0, padding: 0, background: 'transparent', boxShadow: 'none' }}>
               <div className="total-box" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <div className="total-label" style={{ fontSize: '12px', fontWeight: '800', color: '#64748b' }}>TOTAL À RÉGLER ({filteredCart.length} art.)</div>
-                <div className="total-amount" style={{ fontSize: '18px', fontWeight: '900', color: '#0f172a' }}>{total.toLocaleString()} F</div>
+                <div className="total-label" style={{ fontSize: '12px', fontWeight: '800', color: '#64748b' }}>TOTAL ({filteredCart.length} art.)</div>
+                <div className="total-amount" style={{ fontSize: '18px', fontWeight: '900', color: '#0f172a' }}>{total.toLocaleString()} F CFA</div>
               </div>
 
               {forceCodOnly ? (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', fontSize: '12px', fontWeight: '700', color: '#c2410c' }}>
+                <div style={{ display: 'flex', itemsAlign: 'center', gap: '8px', marginBottom: '8px', fontSize: '12px', fontWeight: '700', color: '#c2410c' }}>
                   <input type="checkbox" checked readOnly disabled style={{ width: '16px', height: '16px', accentColor: '#ea580c' }} />
-                  <span>Paiement à la livraison uniquement (boutique non certifiée)</span>
+                  <span>Paiement à la livraison (boutique non certifiée)</span>
                 </div>
               ) : (
-                !isSupermarketOrder && vendorAllowed && (
+                allVendorsAllowed && (
                   <label className="cod-checkbox" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', fontSize: '12px', fontWeight: '600', color: '#334155', cursor: 'pointer' }}>
                     <input
                       type="checkbox"
@@ -659,13 +698,6 @@ export default function CartPage() {
                 className={`checkout-btn-main ${!canCheckout ? 'disabled-btn' : ''}`}
                 onClick={(forceCodOnly || payOnDelivery) ? handleCashOnDelivery : handleInitiateOnlinePayment}
                 disabled={isProcessing || !canCheckout}
-                title={
-                  !vendorAllowed
-                    ? "Boutique non validée par Mambo"
-                    : !isAddressFilled
-                      ? "Veuillez saisir l'adresse de livraison"
-                      : ""
-                }
                 style={{
                   width: '100%',
                   padding: '12px',
@@ -676,28 +708,24 @@ export default function CartPage() {
                   cursor: canCheckout ? 'pointer' : 'not-allowed',
                 }}
               >
-                {loadingVendor
-                  ? 'VÉRIFICATION BOUTIQUE...'
-                  : !vendorAllowed
+                {loadingVendors
+                  ? 'VÉRIFICATION EN COURS...'
+                  : !allVendorsAllowed
                     ? 'BOUTIQUE NON VALIDÉE'
-                    : forceCodOnly
-                      ? 'COMMANDER + PAYER À LA LIVRAISON'
-                      : isSupermarketOrder
-                        ? 'COMMANDER ET PAYER VIA WAVE'
-                        : payOnDelivery
-                          ? 'COMMANDER + PAYER À LA LIVRAISON'
-                          : 'PAYER MAINTENANT PAR WAVE'
+                    : (forceCodOnly || payOnDelivery)
+                      ? `VALIDER LA COMMANDE (${activeVendorsList.length} BOUTIQUE${activeVendorsList.length > 1 ? 'S' : ''})`
+                      : `PAYER PAR WAVE (${total.toLocaleString()} F)`
                 }
               </button>
 
-              {!vendorAllowed && !loadingVendor && (
+              {!allVendorsAllowed && !loadingVendors && (
                 <p style={{ fontSize: '11px', color: '#ef4444', textAlign: 'center', marginTop: '6px', fontWeight: '700' }}>
                   Paiement bloqué — validation admin requise.
                 </p>
               )}
-              {vendorAllowed && !isAddressFilled && (
+              {allVendorsAllowed && !isAddressFilled && (
                 <p className="address-hint-msg" style={{ fontSize: '11px', color: '#ef4444', textAlign: 'center', marginTop: '4px', fontWeight: '600' }}>
-                  Veuillez saisir l&apos;adresse de livraison pour activer le bouton de commande.
+                  Veuillez renseigner l'adresse de livraison.
                 </p>
               )}
             </div>
@@ -705,6 +733,7 @@ export default function CartPage() {
         </div>
       )}
 
+      {/* MODAL WAVE */}
       {showWaveModal && (
         <div className="wave-modal-overlay">
           <div className="wave-modal-content">
@@ -725,7 +754,7 @@ export default function CartPage() {
                   <UserPlus size={15} /> ÉTAPE 1 : ENREGISTRER LE CONTACT ASSISTANCE
                 </p>
                 <p className="text-[12px] text-slate-100 font-medium leading-normal mb-2">
-                  Enregistrez ce contact d'assistance dans votre répertoire pour confirmer votre paiement par contrôle du reçu complet depuis l'interface Wave :
+                  Enregistrez ce contact d'assistance dans votre répertoire pour confirmer votre paiement par contrôle du reçu complet :
                 </p>
                 <div className="bg-slate-900/60 p-2.5 rounded-xl border border-slate-700/50 flex justify-between items-center mb-3">
                   <span className="font-mono text-white text-[13px] font-bold select-all">+225 07 78 07 34 56</span>
@@ -775,19 +804,7 @@ export default function CartPage() {
                   <MessageSquare size={15} /> ÉTAPE 2 : PARTAGER LE REÇU OFFICIEL COMPLET
                 </p>
                 <p className="text-[12px] text-slate-200 leading-relaxed">
-                  Une fois le paiement effectué dans Wave, cliquez sur <strong>Partager le reçu</strong> et sélectionnez <strong>Mambo Assist</strong> (votre contact assistance enregistré) sur WhatsApp pour confirmer votre paiement par contrôle du reçu complet. Notre système valide automatiquement votre transfert à sa réception.
-                </p>
-              </div>
-
-              <div className="mt-4 terminal-feedback">
-                <div className="flex items-center justify-center gap-2 mb-1">
-                  <div className="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></div>
-                  <span className="text-[10px] font-bold text-sky-400 uppercase tracking-wider">
-                    Analyse WhatsApp en direct...
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-400">
-                  Votre coursier recevra instantanément la liste et le reçu validé dès réception du message.
+                  Une fois le paiement effectué, partagez le reçu à <strong>Mambo Assist</strong>. Votre paiement sera immédiatement validé.
                 </p>
               </div>
             </div>

@@ -289,26 +289,54 @@ export default function PageConfirmation() {
       }
 
       const linkedOrderId = data.orderId || data.linkedOrderId || null;
-      if (linkedOrderId && !realClientId) {
+
+      // 1. Extraction ID et Numéro Vendeur depuis les données envoyées
+      let vendeurId =
+        data.vendeurId ||
+        data.assignedCoursierId ||
+        data.coursierId ||
+        data.vendorId ||
+        data.sellerId ||
+        null;
+
+      let vendeurPhone =
+        data.vendeurPhone ||
+        data.vendorPhone ||
+        data.telephoneVendeur ||
+        data.telVendeur ||
+        data.waveVendeur ||
+        "";
+
+      // 2. Si une commande est liée, tentative d'extraction depuis `orders`
+      if (linkedOrderId) {
         try {
           const orderSnap = await getDoc(doc(db, "orders", linkedOrderId));
           if (orderSnap.exists()) {
             const od = orderSnap.data();
-            realClientId = od.clientId || od.userId || auth.currentUser.uid;
+            realClientId = realClientId || od.clientId || od.userId || auth.currentUser.uid;
             clientName = clientName || od.clientName || od.nomClient || "";
-            clientPhone =
-              clientPhone || od.clientPhone || od.telephoneClient || "";
+            clientPhone = clientPhone || od.clientPhone || od.telephoneClient || "";
+
+            vendeurId = vendeurId || od.vendeurId || od.vendorId || od.sellerId || od.storeId || null;
+            vendeurPhone = vendeurPhone || od.vendeurPhone || od.vendorPhone || od.telephoneVendeur || od.telVendeur || od.waveVendeur || "";
           }
         } catch (e) {
           console.warn("Impossible de charger l'order liée :", e);
         }
       }
 
-      const assignedCoursierId =
-        data.vendeurId ||
-        data.assignedCoursierId ||
-        data.coursierId ||
-        null;
+      // 3. Si le numéro est manquant mais que le Vendeur ID existe, charger le profil `users` du Vendeur
+      if (vendeurId && !vendeurPhone) {
+        try {
+          const vendeurSnap = await getDoc(doc(db, "users", vendeurId));
+          if (vendeurSnap.exists()) {
+            const vp = vendeurSnap.data();
+            vendeurPhone = vp.telephone || vp.phone || vp.waveMerchant || vp.waveMerchantUrl || vp.telephoneVendeur || "";
+          }
+        } catch (e) {
+          console.warn("Impossible de charger le profil utilisateur du vendeur :", e);
+        }
+      }
 
       const targetDriverId =
         data.assignedLivreurId || data.driverId || data.livreurId || null;
@@ -323,8 +351,15 @@ export default function PageConfirmation() {
         orderId: linkedOrderId,
         linkedOrderId: linkedOrderId,
 
-        assignedCoursierId: assignedCoursierId || null,
-        coursierId: assignedCoursierId || null,
+        // Données complètes du Vendeur
+        vendeurId: vendeurId || null,
+        vendorId: vendeurId || null,
+        assignedCoursierId: vendeurId || null,
+        coursierId: vendeurId || null,
+        vendeurPhone: vendeurPhone || "",
+        vendorPhone: vendeurPhone || "",
+        telephoneVendeur: vendeurPhone || "",
+        waveVendeur: vendeurPhone || "",
 
         pickupAddress:
           data.pickupAddress ||
@@ -388,13 +423,19 @@ export default function PageConfirmation() {
 
       const docRef = await addDoc(collection(db, "courses"), courseData);
 
-      // MISE À JOUR CRITIQUE : Synchronisation du statut de la commande liée
+      // MISE À JOUR DE LA COMMANDE LIÉE
       if (linkedOrderId) {
         try {
           await updateDoc(doc(db, "orders", linkedOrderId), {
-            status: "attente_livreur", // Corrigé pour faire évoluer la commande
+            status: "attente_livreur",
             courseRequested: true,
             linkedCourseId: docRef.id,
+            vendeurId: vendeurId || null,
+            vendorId: vendeurId || null,
+            vendeurPhone: vendeurPhone || "",
+            vendorPhone: vendeurPhone || "",
+            telephoneVendeur: vendeurPhone || "",
+            waveVendeur: vendeurPhone || "",
             updatedAt: serverTimestamp(),
           });
         } catch (e) {

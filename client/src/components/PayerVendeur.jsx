@@ -1,21 +1,48 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { doc, getDoc, collection, query, where, getDocs, limit } from "firebase/firestore";
-import { ShieldCheck, ExternalLink, Loader2, ArrowLeft, Wallet, ShoppingBag, Truck, Package, AlertTriangle } from "lucide-react";
+import { ShieldCheck, ExternalLink, Loader2, ArrowLeft, Wallet, ShoppingBag, Truck, Package, AlertTriangle, QrCode } from "lucide-react";
 import { db } from "../firebase";
 
 const ASSISTANCE_PHONE = "2250778073456";
 
+function normalizeWaveValue(val) {
+  if (!val) return "";
+  return String(val).trim();
+}
+
+function isImageUrl(val) {
+  if (!val) return false;
+  const s = String(val).toLowerCase();
+  return (
+    s.endsWith(".png") ||
+    s.endsWith(".jpg") ||
+    s.endsWith(".jpeg") ||
+    s.endsWith(".webp") ||
+    s.includes("cloudinary.com") ||
+    s.includes("placehold.co")
+  );
+}
+
 function buildWaveMerchantUrl(waveRaw) {
-  if (!waveRaw) return null;
-  const s = String(waveRaw).trim();
-  if (/^https?:\/\//i.test(s) || /^wave:/i.test(s)) return s;
+  let s = normalizeWaveValue(waveRaw);
+  if (!s) return null;
 
-  let digits = s.replace(/[^0-9]/g, "");
-  if (digits.startsWith("225") && digits.length >= 12) digits = digits.slice(3);
-  if (digits.startsWith("0")) digits = digits.slice(1);
+  // Si c'est une image (ex: Cloudinary), ce n'est pas un lien Web clickable
+  if (isImageUrl(s)) return null;
 
-  return `https://pay.wave.com/m/${digits}`;
+  // 1. Si c'est une URL pay.wave.com (avec ou sans paramètres supplémentaires)
+  if (s.includes("pay.wave.com/m/")) {
+    let cleanUrl = s.startsWith("http") ? s : `https://${s}`;
+    return cleanUrl;
+  }
+
+  // 2. Si c'est un ID marchand brut (ex: M_ci_fAQd8MgriWne)
+  if (s.toLowerCase().startsWith("m_")) {
+    return `https://pay.wave.com/m/${s}/c/ci/`;
+  }
+
+  return null;
 }
 
 export default function PayerVendeur() {
@@ -23,11 +50,13 @@ export default function PayerVendeur() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [showQrModal, setShowQrModal] = useState(false);
   const [info, setInfo] = useState({
     clientName: "",
     vendeurName: "",
     waveUrl: null,
     waveDisplay: "",
+    waveQrURL: null,
     orderId: null,
     articleName: "",
     articleImage: null,
@@ -47,16 +76,10 @@ export default function PayerVendeur() {
     async function load() {
       setLoading(true);
       setError("");
-      
-      console.log("🔍 [PayerVendeur] Initialisation avec :", {
-        orderId,
-        courseId,
-        vendeurIdParam,
-        waveParam
-      });
 
       try {
         let waveRaw = waveParam || "";
+        let waveQrURL = null;
         let vendeurName = "Vendeur Mambo";
         let clientName = "";
         let resolvedOrderId = orderId || null;
@@ -65,14 +88,11 @@ export default function PayerVendeur() {
         let articleName = "Article commandé";
         let articleImage = null;
         let vendeurUid = vendeurIdParam || null;
-        let vendeurNomApprox = "";
 
-        // 1. Récupération via la commande (orders)
+        // 1. Récupération via la commande (orders)[cite: 4, 5]
         if (orderId) {
-          console.log("📄 [PayerVendeur] Lecture du document 'orders' :", orderId);
           let orderSnap = await getDoc(doc(db, "orders", orderId));
 
-          // Recherche fallback si orderId est le code lisible et non l'ID Firestore
           if (!orderSnap.exists()) {
             const q = query(collection(db, "orders"), where("orderId", "==", orderId), limit(1));
             const match = await getDocs(q);
@@ -81,7 +101,6 @@ export default function PayerVendeur() {
           
           if (orderSnap.exists()) {
             const od = orderSnap.data();
-            console.log("✅ [PayerVendeur] Données 'orders' trouvées :", od);
 
             clientName = od.clientName || od.nomClient || clientName;
             resolvedOrderId = orderSnap.id;
@@ -98,27 +117,20 @@ export default function PayerVendeur() {
             if (od.items && od.items.length > 0) {
               articleName = od.items.map(i => i.nom || i.name || i.title).join(", ");
               articleImage = od.items[0]?.image || od.items[0]?.photo || null;
-              // Repli fiable : le vendeur est quasi toujours présent sur chaque article du
-              // panier (od.items[i].vendeurId / vendorId), même quand les champs au niveau
-              // racine de la commande sont absents.
               const itemVendor = od.items.find((i) => i?.vendeurId || i?.vendorId);
               if (itemVendor) {
                 vendeurUid = vendeurUid || itemVendor.vendeurId || itemVendor.vendorId;
               }
-              vendeurNomApprox = vendeurNomApprox || od.items[0]?.nomBoutique || "";
             } else {
               articleName = od.articleName || od.nomArticle || od.designation || articleName;
               articleImage = od.articleImage || od.photoArticle || null;
             }
-            vendeurNomApprox = vendeurNomApprox || od.vendeurNom || od.nomBoutique || "";
           }
         }
 
-        // 2. Récupération / Reconstitution via la course (courses)
+        // 2. Récupération via la course (courses)[cite: 4, 5]
         if (courseId || resolvedOrderId) {
           const targetCourseId = courseId || resolvedOrderId;
-          console.log("🛵 [PayerVendeur] Recherche dans 'courses' avec ID/Order :", targetCourseId);
-          
           let courseSnap = await getDoc(doc(db, "courses", targetCourseId));
           if (!courseSnap.exists() && resolvedOrderId) {
             const q = query(
@@ -132,76 +144,36 @@ export default function PayerVendeur() {
 
           if (courseSnap.exists()) {
             const c = courseSnap.data();
-            console.log("✅ [PayerVendeur] Données 'courses' trouvées :", c);
 
             if (!resolvedOrderId) resolvedOrderId = c.orderId || c.linkedOrderId || null;
             clientName = clientName || c.thirdPartyName || c.clientName || "";
             deliveryPrice = deliveryPrice || Number(c.price || c.proposedPrice || 0);
             articlePrice = articlePrice || Number(c.prixArticle || c.articlePrice || 0);
             vendeurUid = vendeurUid || c.vendeurId || c.sellerId || c.vendorId || c.storeId;
-            vendeurNomApprox = vendeurNomApprox || c.vendeurNom || c.nomBoutique || "";
+          }
+        }
 
-            const directVendorPhone = 
-              c.vendeurPhone || 
-              c.vendorPhone || 
-              c.telephoneVendeur || 
-              c.phoneVendeur ||
-              c.waveVendeur;
+        // 3. Extraction de l'utilisateur Vendeur[cite: 4, 5]
+        if (vendeurUid) {
+          const vSnap = await getDoc(doc(db, "users", vendeurUid));
+          if (vSnap.exists()) {
+            const vd = vSnap.data();
+            vendeurName = vd.nomComplet || vd.nomBoutique || vd.enseigne || vd.nom || vendeurName;
+            waveQrURL = vd.waveQrURL || null;
 
-            if (directVendorPhone) {
-              waveRaw = waveRaw || directVendorPhone;
+            // Priorité absolue aux liens nettoyés Marchand de Firestore
+            const possibleLink = vd.waveMerchantUrl || vd.waveMerchant || vd.waveLink;
+            if (possibleLink && possibleLink.trim() !== "") {
+              waveRaw = possibleLink.trim();
+            } else if (!waveRaw) {
+              waveRaw = vd.telephone || vd.phone || "";
             }
           }
         }
 
-        // 3. Extraction du profil Vendeur dans 'users'
-        if (vendeurUid) {
-          console.log("👤 [PayerVendeur] Extraction du profil vendeur dans 'users' :", vendeurUid);
-          const vSnap = await getDoc(doc(db, "users", vendeurUid));
-          if (vSnap.exists()) {
-            const vd = vSnap.data();
-            console.log("✅ [PayerVendeur] Profil vendeur trouvé :", vd);
-
-            vendeurName = vd.nomComplet || vd.nomBoutique || vd.enseigne || vd.nom || vendeurName;
-            waveRaw =
-              waveRaw ||
-              vd.waveMerchantUrl ||
-              vd.waveMerchant ||
-              vd.waveLink ||
-              vd.telephone ||
-              vd.phone ||
-              vd.waveQrURL ||
-              "";
-          }
-        }
-
-        // Vérification finale
-        if (!waveRaw) {
-          console.error("❌ [PayerVendeur] Erreur : Aucun numéro ou lien Wave résolu.");
-          if (!cancelled) {
-            setInfo((prev) => ({
-              ...prev,
-              clientName,
-              vendeurName,
-              orderId: resolvedOrderId,
-              articleName,
-              articleImage,
-              articlePrice,
-              deliveryPrice,
-              totalAmount: articlePrice,
-            }));
-            setError(
-              "Nous n'avons pas encore le contact de paiement de ce vendeur pour cette commande. Utilisez le bouton ci-dessous pour contacter l'assistance : elle validera le règlement avec vous directement."
-            );
-            setLoading(false);
-          }
-          return;
-        }
-
         const totalAmount = articlePrice;
         const waveUrl = buildWaveMerchantUrl(waveRaw);
-        let waveDisplay = String(waveRaw).replace(/[^0-9+]/g, "");
-        if (/^https?:\/\//i.test(waveRaw)) waveDisplay = "Lien marchand Wave";
+        let waveDisplay = "Compte Wave Marchand";
 
         if (!cancelled) {
           setInfo({
@@ -209,6 +181,7 @@ export default function PayerVendeur() {
             vendeurName,
             waveUrl,
             waveDisplay,
+            waveQrURL,
             orderId: resolvedOrderId,
             articleName,
             articleImage,
@@ -219,7 +192,6 @@ export default function PayerVendeur() {
           setLoading(false);
         }
       } catch (e) {
-        console.error("❌ [PayerVendeur] Exception pendant le chargement :", e);
         if (!cancelled) {
           setError("Erreur de chargement des détails du règlement.");
           setLoading(false);
@@ -239,9 +211,9 @@ export default function PayerVendeur() {
   };
 
   const contactAssistance = () => {
-    const text = `Bonjour, je n'arrive pas à régler ma commande ${info.orderId || orderId || ""} (${
+    const text = `Bonjour, je souhaite régler ma commande ${info.orderId || orderId || ""} (${
       info.totalAmount ? `${info.totalAmount} F CFA` : "montant à confirmer"
-    }) — le contact de paiement du vendeur n'apparaît pas sur la page. Merci de m'aider.`;
+    }).`;
     window.open(`https://wa.me/${ASSISTANCE_PHONE}?text=${encodeURIComponent(text)}`, "_blank");
   };
 
@@ -283,27 +255,9 @@ export default function PayerVendeur() {
                 <AlertTriangle size={20} className="flex-shrink-0 mt-0.5" />
                 <span>{error}</span>
               </div>
-
-              {(info.orderId || info.totalAmount > 0) && (
-                <div className="p-4 mb-5 space-y-2 border rounded-2xl bg-slate-50 border-slate-100">
-                  {info.orderId && (
-                    <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-                      <span>Commande :</span>
-                      <span className="font-bold text-slate-800">{info.orderId}</span>
-                    </div>
-                  )}
-                  {info.totalAmount > 0 && (
-                    <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-                      <span>Montant à régler :</span>
-                      <span className="font-bold text-slate-800">{info.totalAmount} F CFA</span>
-                    </div>
-                  )}
-                </div>
-              )}
-
               <button
                 onClick={contactAssistance}
-                className="w-full py-4 rounded-2xl bg-amber-500 hover:bg-amber-400 text-white font-black text-sm uppercase shadow-lg shadow-amber-900/20 flex items-center justify-center gap-2 active:scale-[0.98] transition"
+                className="flex items-center justify-center w-full gap-2 py-4 text-sm font-black text-white uppercase shadow-lg rounded-2xl bg-amber-500 hover:bg-amber-400 shadow-amber-900/20"
               >
                 <AlertTriangle size={20} />
                 Contacter l'assistance sur WhatsApp
@@ -345,31 +299,69 @@ export default function PayerVendeur() {
                 <div className="flex items-center gap-2 p-3 mb-5 text-xs font-semibold border rounded-2xl bg-amber-50 border-amber-100 text-amber-800">
                   <Truck size={16} className="flex-shrink-0" />
                   <span>
-                    Frais de livraison ({info.deliveryPrice} F CFA) à payer <strong>en espèces, directement au livreur</strong> —
-                    ne les incluez pas dans votre paiement Wave.
+                    Frais de livraison ({info.deliveryPrice} F CFA) à payer <strong>en espèces, directement au livreur</strong>.
                   </span>
                 </div>
               )}
 
-              {info.waveDisplay && (
-                <p className="mb-4 text-xs font-semibold text-center text-slate-500">
-                  Compte Wave Vendeur : <span className="font-bold text-slate-800">{info.waveDisplay}</span>
-                </p>
+              {info.waveUrl ? (
+                <button
+                  onClick={openWave}
+                  className="w-full py-4 mb-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm uppercase shadow-lg shadow-emerald-900/20 flex items-center justify-center gap-2 active:scale-[0.98] transition"
+                >
+                  <Wallet size={20} />
+                  Payer {info.totalAmount} F CFA sur Wave
+                  <ExternalLink size={16} />
+                </button>
+              ) : (
+                <div className="p-3 mb-3 text-xs font-semibold text-center border rounded-2xl bg-amber-50 border-amber-100 text-amber-800">
+                  Le lien direct Wave Business de ce vendeur n'est pas configuré. Utilisez son QR code ci-dessous.
+                </div>
+              )}
+
+              {info.waveQrURL && (
+                <button
+                  onClick={() => setShowQrModal(true)}
+                  className="w-full py-3.5 mb-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs uppercase shadow-md flex items-center justify-center gap-2 transition"
+                >
+                  <QrCode size={18} />
+                  Afficher le QR Code Wave du Vendeur
+                </button>
               )}
 
               <button
-                onClick={openWave}
-                disabled={!info.waveUrl}
-                className="w-full py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm uppercase shadow-lg shadow-emerald-900/20 flex items-center justify-center gap-2 active:scale-[0.98] transition disabled:opacity-50"
+                onClick={contactAssistance}
+                className="flex items-center justify-center w-full gap-2 py-3 text-xs font-bold uppercase transition rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700"
               >
-                <Wallet size={20} />
-                Payer {info.totalAmount} F CFA sur Wave
-                <ExternalLink size={16} />
+                <AlertTriangle size={16} />
+                Besoin d'aide avec l'assistance
               </button>
             </>
           )}
         </div>
       </div>
+
+      {showQrModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+          <div className="w-full max-w-xs p-6 text-center bg-white shadow-2xl rounded-3xl">
+            <h3 className="mb-1 text-sm font-black uppercase text-slate-800">QR Code de Paiement</h3>
+            <p className="mb-4 text-xs text-slate-500">Scannez ou enregistrez pour payer</p>
+            <div className="flex justify-center p-3 mb-4 border bg-slate-50 rounded-2xl border-slate-100">
+              <img
+                src={info.waveQrURL}
+                alt="QR Code Wave Vendeur"
+                className="object-contain p-2 bg-white border shadow-sm w-52 h-52 rounded-xl border-slate-200"
+              />
+            </div>
+            <button
+              onClick={() => setShowQrModal(false)}
+              className="w-full py-3 text-xs font-bold text-white uppercase transition shadow rounded-xl bg-slate-900 hover:bg-slate-800"
+            >
+              Fermer
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -26,10 +26,8 @@ export default function SideNav({ isOpen, onClose, unreadCount = 0 }) {
   const [localUnreadMessages, setLocalUnreadMessages] = useState(0);
   const [showQrModal, setShowQrModal] = useState(false);
 
-  // URL fixe ou dynamique de l'application pour le QR code
   const shareUrl = "https://livraison-moto.web.app";
 
-  // Écouteur pour les livraisons en cours
   useEffect(() => {
     if (!isOpen || !auth.currentUser) return;
 
@@ -52,7 +50,6 @@ export default function SideNav({ isOpen, onClose, unreadCount = 0 }) {
     return () => unsubscribe();
   }, [isOpen]);
 
-  // Écouteur de secours en temps réel pour la messagerie (messages non lus)
   useEffect(() => {
     if (!auth.currentUser) return;
 
@@ -75,7 +72,6 @@ export default function SideNav({ isOpen, onClose, unreadCount = 0 }) {
     return () => unsubscribeMessages();
   }, []);
 
-  // Utilisation de la prop unreadCount si elle est fournie, sinon du compteur local
   const totalUnread = unreadCount > 0 ? unreadCount : localUnreadMessages;
 
   useEffect(() => {
@@ -107,7 +103,6 @@ export default function SideNav({ isOpen, onClose, unreadCount = 0 }) {
 
   return (
     <>
-      {/* Badge flottant permanent visible sur l'écran même lorsque le menu est fermé si de nouveaux messages arrivent */}
       {!isOpen && totalUnread > 0 && (
         <button
           onClick={() => navigate("/client/boite-de-reception")}
@@ -121,7 +116,6 @@ export default function SideNav({ isOpen, onClose, unreadCount = 0 }) {
         </button>
       )}
 
-      {/* Si le menu latéral n'est pas ouvert, on s'arrête là */}
       {!isOpen ? null : (
         <div ref={menuRef} className="shadow-2xl edge-panel client-theme">
           <div className="p-3 mb-3 text-center border-b border-white/10">
@@ -132,7 +126,6 @@ export default function SideNav({ isOpen, onClose, unreadCount = 0 }) {
             </div>
           </div>
 
-          {/* BOUTON ACCUEIL */}
           <div className="edge-option" onClick={() => {
             navigate("/client-home"); 
             onClose();
@@ -165,10 +158,15 @@ export default function SideNav({ isOpen, onClose, unreadCount = 0 }) {
             )}
           </div>
 
-          {/* BOÎTE DE RÉCEPTION / MESSAGERIE AVEC BADGE DE NOTIFICATION */}
+          {/* BOÎTE DE RÉCEPTION CLIENT : L'icône et le texte passent en rouge si totalUnread > 0 */}
           <div className="relative edge-option" onClick={() => navTo("/client/boite-de-reception")}>
-            <FaInbox className="icon-emerald" />
-            <div className="label-mini">MESSAGERIE</div>
+            <FaInbox 
+              style={{ color: totalUnread > 0 ? "#ef4444" : undefined }} 
+              className={totalUnread > 0 ? "animate-pulse text-red-500" : "icon-emerald"} 
+            />
+            <div className="label-mini" style={{ color: totalUnread > 0 ? "#ef4444" : undefined, fontWeight: totalUnread > 0 ? "bold" : undefined }}>
+              MESSAGERIE
+            </div>
             {totalUnread > 0 && (
               <span className="m-client-badge">{totalUnread}</span>
             )}
@@ -179,7 +177,6 @@ export default function SideNav({ isOpen, onClose, unreadCount = 0 }) {
             <div className="label-mini">MON PROFIL</div>
           </div>
 
-          {/* OPTION DE PARTAGE */}
           <div className="edge-option share-option-highlight" onClick={() => setShowQrModal(true)}>
             <FaQrcode className="icon-emerald" />
             <div className="label-mini">PARTAGER L'APP</div>
@@ -194,7 +191,6 @@ export default function SideNav({ isOpen, onClose, unreadCount = 0 }) {
         </div>
       )}
 
-      {/* MODALE DE PARTAGE QR CODE */}
       {showQrModal && (
         <div className="side-menu-qr-overlay" onClick={() => setShowQrModal(false)}>
           <div className="side-menu-qr-content" onClick={(e) => e.stopPropagation()}>

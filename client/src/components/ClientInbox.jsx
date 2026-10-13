@@ -1,6 +1,6 @@
 /* eslint-disable no-unused-vars */
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   collection,
   query,
@@ -37,6 +37,8 @@ import {
   History,
   X,
   ExternalLink,
+  ArrowLeft,
+  ShoppingBag,
 } from "lucide-react";
 
 const MUTE_KEY = "mambo_inbox_muted";
@@ -142,8 +144,9 @@ const getStepMeta = (msg) => {
   return { icon: <User size={16} />, label: "Support", bg: "#f0fdf4", color: "#16a34a", border: "#bbf7d0" };
 };
 
-/* ---------- Sous-composant pour le corps du détail avec carte article (CORRIGÉ) ---------- */
+/* ---------- Sous-composant pour le corps du détail avec carte article ---------- */
 function DetailBodyWrapper({ selectedMessage, activeOrderId }) {
+  const navigate = useNavigate();
   const [orderDetails, setOrderDetails] = useState(null);
   const [loadingDetails, setLoadingDetails] = useState(false);
 
@@ -151,9 +154,10 @@ function DetailBodyWrapper({ selectedMessage, activeOrderId }) {
     selectedMessage.text?.toLowerCase().includes("règlement") ||
     selectedMessage.text?.toLowerCase().includes("reglement") ||
     selectedMessage.text?.toLowerCase().includes("vendeur via wave") ||
-    selectedMessage.text?.toLowerCase().includes("payer");
+    selectedMessage.text?.toLowerCase().includes("payer le vendeur") ||
+    selectedMessage.text?.toLowerCase().includes("régler le vendeur") ||
+    selectedMessage.text?.toLowerCase().includes("regler le vendeur");
 
-  // Extraction d'orderId
   const extractedOrderId = useMemo(() => {
     if (selectedMessage.orderId) return selectedMessage.orderId;
     if (activeOrderId) return activeOrderId;
@@ -174,16 +178,10 @@ function DetailBodyWrapper({ selectedMessage, activeOrderId }) {
         let image = null;
         let price = 0;
         let boutique = "";
-        let description = "";
-        let stock = null;
-        let type = "";
+        let vendorId = "";
+        let waveRaw = "";
+        let waveQrUrl = "";
 
-        // 1. Récupération prioritaire et exacte de la commande.
-        // Le code lisible (ex: MG-COD-D9HGI0) n'est JAMAIS l'ID du document
-        // Firestore (celui-ci est auto-généré par addDoc) : c'est un simple
-        // champ `orderId` à l'intérieur du document. On tente donc, dans
-        // l'ordre : l'ID exact du document s'il a été transmis dans le
-        // message (orderDocId), puis une recherche par le champ `orderId`.
         let snap = null;
         if (selectedMessage.orderDocId) {
           const direct = await getDoc(doc(db, "orders", selectedMessage.orderDocId));
@@ -201,213 +199,82 @@ function DetailBodyWrapper({ selectedMessage, activeOrderId }) {
         if (snap && snap.exists()) {
             const data = snap.data();
 
-            // Structure avec un tableau items (ex: Dynace Collagène)
             if (Array.isArray(data.items) && data.items.length > 0) {
               const firstItem = data.items[0];
-
-              name = data.items
-                .map((i) => i.nom || i.name || i.title)
-                .filter(Boolean)
-                .join(", ");
-
-              image =
-                firstItem?.image ||
-                firstItem?.imageUrl ||
-                firstItem?.photo ||
-                (firstItem?.images && firstItem?.images[0]) ||
-                null;
-
-              price = Number(
-                firstItem?.prix ||
-                firstItem?.price ||
-                data.prixArticle ||
-                data.amount ||
-                data.totalAmount ||
-                price
-              );
-
-              description = firstItem?.description || data.description || "";
-              boutique = firstItem?.nomBoutique || data.nomBoutique || data.vendorName || "";
-              type = firstItem?.type || firstItem?.categorie || data.type || "";
+              name = data.items.map((i) => i.nom || i.name || i.title).filter(Boolean).join(", ");
+              image = firstItem?.image || firstItem?.imageUrl || firstItem?.photo || null;
+              price = Number(firstItem?.prix || firstItem?.price || data.amount || 0);
+              boutique = firstItem?.nomBoutique || data.nomBoutique || "";
+              vendorId = firstItem?.vendeurId || data.vendeurId || "";
+              waveRaw = firstItem?.waveMerchantUrl || data.waveMerchantUrl || "";
+              waveQrUrl = firstItem?.waveQrURL || data.waveQrURL || "";
             } else {
-              // Structure à plat
-              name =
-                data.articleName ||
-                data.nomArticle ||
-                data.nom ||
-                data.designation ||
-                name;
-
-              image =
-                data.articleImage ||
-                data.imageUrl ||
-                data.image ||
-                (data.images && data.images[0]) ||
-                null;
-
-              price = Number(
-                data.prixArticle || data.amount || data.totalAmount || data.prix || price
-              );
-              boutique = data.nomBoutique || data.vendorName || "";
-              description = data.description || "";
-              type = data.type || data.categorie || "";
+              name = data.articleName || data.nomArticle || data.nom || name;
+              image = data.articleImage || data.imageUrl || data.image || null;
+              price = Number(data.amount || data.prixArticle || 0);
+              boutique = data.nomBoutique || "";
+              vendorId = data.vendeurId || "";
+              waveRaw = data.waveMerchantUrl || "";
+              waveQrUrl = data.waveQrURL || "";
             }
         }
 
-        // 2. Fallback avec la collection "courses" si les détails manquent
-        if (courseId && (!price || name === "Article commandé")) {
-          const snapC = await getDoc(doc(db, "courses", courseId));
-          if (snapC.exists()) {
-            const cData = snapC.data();
-            price =
-              Number(
-                cData.montantArticles ||
-                cData.prixArticle ||
-                cData.articlePrice ||
-                cData.amount ||
-                price
-              );
-            name =
-              name !== "Article commandé"
-                ? name
-                : cData.articleName || cData.nomArticle || cData.nom || name;
-            image =
-              image ||
-              cData.articleImage ||
-              cData.imageUrl ||
-              cData.image ||
-              null;
-            boutique = boutique || cData.nomBoutique || "";
-            description = description || cData.description || "";
-            type = type || cData.type || cData.categorie || "";
-          }
-        }
-
-        // Dernier recours seulement : si ni la commande ni la course n'ont donné de montant,
-        // on tente d'extraire un chiffre du texte du message (peu fiable, à éviter si possible).
-        if (!price) {
-          const textMatch = selectedMessage.text?.match(/(\d[\d\s]*)\s*(FCFA|F CFA|F)/i);
-          if (textMatch) {
-            price = parseInt(textMatch[1].replace(/\s+/g, ""), 10) || 0;
-          }
-        }
-
         if (active) {
-          setOrderDetails({ name, image, price, boutique, description, stock, type });
+          setOrderDetails({ name, image, price, boutique, vendorId, waveRaw, waveQrUrl });
           setLoadingDetails(false);
         }
       } catch (err) {
-        console.warn("Erreur de chargement des détails :", err);
         if (active) setLoadingDetails(false);
       }
     }
 
     fetchOrderInfo();
-    return () => {
-      active = false;
-    };
-  }, [isPaymentMsg, extractedOrderId, courseId, selectedMessage.text, selectedMessage.orderDocId]);
+    return () => { active = false; };
+  }, [isPaymentMsg, extractedOrderId, courseId, selectedMessage]);
 
   return (
     <div style={styles.detailBody}>
-      {/* Texte original de la notification */}
       <p style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: 14, lineHeight: 1.6, color: "#1e293b" }}>
         {selectedMessage.text}
       </p>
 
-      {/* Carte du produit & Règlement */}
       {isPaymentMsg && (
         <div style={{ marginTop: 20, paddingTop: 16, borderTop: "1px solid #e2e8f0" }}>
           {loadingDetails ? (
-            <div style={{ fontSize: 12, color: "#64748b", fontStyle: "italic" }}>
-              Chargement des détails de la commande...
-            </div>
+            <div style={{ fontSize: 12, color: "#64748b", fontStyle: "italic" }}>Chargement...</div>
           ) : orderDetails ? (
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 12,
-                padding: 14,
-                backgroundColor: "#f8fafc",
-                borderRadius: 12,
-                border: "1px solid #e2e8f0",
-                marginBottom: 16,
-              }}
-            >
+            <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: 14, backgroundColor: "#f8fafc", borderRadius: 12, border: "1px solid #e2e8f0", marginBottom: 16 }}>
               <div style={{ display: "flex", alignItems: "flex-start", gap: 14 }}>
                 {orderDetails.image ? (
-                  <img
-                    src={orderDetails.image}
-                    alt={orderDetails.name}
-                    style={{ width: 64, height: 64, borderRadius: 10, objectFit: "cover", flexShrink: 0 }}
-                  />
+                  <img src={orderDetails.image} alt={orderDetails.name} style={{ width: 64, height: 64, borderRadius: 10, objectFit: "cover", flexShrink: 0 }} />
                 ) : (
-                  <div
-                    style={{
-                      width: 64,
-                      height: 64,
-                      borderRadius: 10,
-                      backgroundColor: "#e2e8f0",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      color: "#64748b",
-                      flexShrink: 0,
-                    }}
-                  >
+                  <div style={{ width: 64, height: 64, borderRadius: 10, backgroundColor: "#e2e8f0", display: "flex", alignItems: "center", justifyContent: "center", color: "#64748b", flexShrink: 0 }}>
                     <Package size={28} />
                   </div>
                 )}
-
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span style={{ fontSize: 10, fontWeight: 800, color: "#64748b", textTransform: "uppercase" }}>
-                      Article à régler
-                    </span>
-                  </div>
-
-                  <div style={{ fontSize: 15, fontWeight: 800, color: "#0f172a", marginTop: 2 }}>
-                    {orderDetails.name}
-                  </div>
-
-                  {orderDetails.boutique && (
-                    <div style={{ fontSize: 12, fontWeight: 600, color: "#475569", marginTop: 2 }}>
-                      Vendeur : <strong>{orderDetails.boutique}</strong>
-                    </div>
-                  )}
-
-                  <div style={{ fontSize: 14, fontWeight: 800, color: "#059669", marginTop: 4 }}>
-                    Montant : {orderDetails.price > 0 ? `${orderDetails.price.toLocaleString("fr-FR")} F CFA` : "Non spécifié"}
-                  </div>
+                  <span style={{ fontSize: 10, fontWeight: 800, color: "#64748b", textTransform: "uppercase" }}>Article à régler</span>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: "#0f172a", marginTop: 2 }}>{orderDetails.name}</div>
+                  {orderDetails.boutique && <div style={{ fontSize: 12, fontWeight: 600, color: "#475569", marginTop: 2 }}>Vendeur : <strong>{orderDetails.boutique}</strong></div>}
+                  <div style={{ fontSize: 14, fontWeight: 800, color: "#059669", marginTop: 4 }}>Montant : {orderDetails.price > 0 ? `${orderDetails.price.toLocaleString("fr-FR")} F CFA` : "Non spécifié"}</div>
                 </div>
               </div>
             </div>
           ) : null}
 
-          {/* Bouton avec le prix exact ou général */}
           <button
             onClick={() => {
-              window.location.href = `/payer-vendeur?orderId=${extractedOrderId}&courseId=${courseId}`;
+              const params = new URLSearchParams();
+              if (extractedOrderId) params.set("orderId", extractedOrderId);
+              if (courseId) params.set("courseId", courseId);
+              if (orderDetails?.vendorId) params.set("vendeurId", orderDetails.vendorId);
+              if (orderDetails?.waveRaw) params.set("wave", orderDetails.waveRaw);
+              if (orderDetails?.waveQrUrl) params.set("waveQr", orderDetails.waveQrUrl);
+              navigate(`/payer-vendeur?${params.toString()}`);
             }}
-            style={{
-              width: "100%",
-              padding: "14px",
-              borderRadius: "12px",
-              backgroundColor: "#059669",
-              color: "#ffffff",
-              fontWeight: "800",
-              border: "none",
-              fontSize: "14px",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: "8px",
-            }}
+            style={{ width: "100%", backgroundColor: "#16a34a", color: "#ffffff", border: "none", borderRadius: 10, padding: "12px 16px", fontSize: 13, fontWeight: 800, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
           >
-            💳 Régler {orderDetails?.price > 0 ? `${orderDetails.price.toLocaleString("fr-FR")} F CFA` : "l'article"} via Wave
-            <ExternalLink size={16} />
+            💳 Régler l'article via Wave <ExternalLink size={16} />
           </button>
         </div>
       )}
@@ -416,6 +283,7 @@ function DetailBodyWrapper({ selectedMessage, activeOrderId }) {
 }
 
 export default function ClientInbox({ currentOrder, orderId }) {
+  const navigate = useNavigate();
   const location = useLocation();
   const state = location.state || {};
 
@@ -423,8 +291,10 @@ export default function ClientInbox({ currentOrder, orderId }) {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("all");
   const [muted, setMuted] = useState(() => localStorage.getItem(MUTE_KEY) === "1");
-  const [showHistory, setShowHistory] = useState(false);
   const [, forceTick] = useState(0);
+
+  const [completedOrderIds, setCompletedOrderIds] = useState(new Set());
+  const [expandedOrders, setExpandedOrders] = useState({});
 
   const mutedRef = useRef(muted);
   const seenIdsRef = useRef(new Set());
@@ -455,9 +325,7 @@ export default function ClientInbox({ currentOrder, orderId }) {
     if (typeof obj === "string" && obj.trim()) return obj.trim();
     if (typeof obj === "object" && obj !== null) {
       if (obj.orderId) return String(obj.orderId);
-      if (obj.orderReference) return String(obj.orderReference);
       if (obj.id) return String(obj.id);
-      if (obj.codeCommande) return String(obj.codeCommande);
     }
     return localStorage.getItem("mambo_last_order_id") || "";
   };
@@ -486,17 +354,10 @@ export default function ClientInbox({ currentOrder, orderId }) {
     if (!uid) return;
     setLoading(true);
     const q = query(collection(db, "inAppMessages"), where("receiverId", "==", uid));
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => {
-        setByReceiver(toList(snapshot));
-        setLoading(false);
-      },
-      (error) => {
-        console.error("Erreur Firestore inAppMessages (receiverId) :", error);
-        setLoading(false);
-      }
-    );
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      setByReceiver(toList(snapshot));
+      setLoading(false);
+    }, () => setLoading(false));
     return () => unsubscribe();
   }, [uid]);
 
@@ -506,13 +367,29 @@ export default function ClientInbox({ currentOrder, orderId }) {
       return;
     }
     const q = query(collection(db, "inAppMessages"), where("orderId", "==", activeOrderId));
-    const unsubscribe = onSnapshot(
-      q,
-      (snapshot) => setByOrder(toList(snapshot)),
-      (error) => console.warn("Erreur Firestore inAppMessages (orderId) :", error)
-    );
+    const unsubscribe = onSnapshot(q, (snapshot) => setByOrder(toList(snapshot)), () => {});
     return () => unsubscribe();
   }, [activeOrderId]);
+
+  // Récupération des commandes terminées dans Firestore
+  useEffect(() => {
+    if (!uid) return;
+    const qCompleted = query(
+      collection(db, "orders"),
+      where("userId", "==", uid),
+      where("status", "in", ["completed", "livre", "livree"])
+    );
+    const unsub = onSnapshot(qCompleted, (snapshot) => {
+      const ids = new Set();
+      snapshot.docs.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (d.orderId) ids.add(String(d.orderId));
+        if (docSnap.id) ids.add(String(docSnap.id));
+      });
+      setCompletedOrderIds(ids);
+    });
+    return () => unsub();
+  }, [uid]);
 
   useEffect(() => {
     if (!uid && !activeOrderId) setLoading(false);
@@ -547,9 +424,7 @@ export default function ClientInbox({ currentOrder, orderId }) {
     if (!msg.read) {
       try {
         await updateDoc(doc(db, "inAppMessages", msg.id), { read: true });
-      } catch (err) {
-        console.warn("Impossible de marquer comme lu :", err);
-      }
+      } catch (err) {}
     }
   };
 
@@ -564,43 +439,53 @@ export default function ClientInbox({ currentOrder, orderId }) {
         batch.update(doc(db, "inAppMessages", m.id), { read: true });
       });
       await batch.commit();
-    } catch (err) {
-      console.warn("Impossible de tout marquer comme lu :", err);
-    }
+    } catch (err) {}
   }, [unreadMessages]);
 
   const filteredMessages = useMemo(() => {
     return messages.filter((m) => (filter === "unread" ? !m.read : true));
   }, [messages, filter]);
 
-  const { currentOrderMessages, pastOrdersMessages } = useMemo(() => {
+  // SÉPARATION DES MESSAGES PAR COMMANDE GLOBALE
+  const { currentOrderMessages, pastOrdersMap } = useMemo(() => {
     const current = [];
-    const past = [];
+    const pastMap = {};
 
+    // 1. Identifier TOUS les orderId dont au moins un message annonce "livrée"
+    const orderIdsWithDeliveryMsg = new Set();
     filteredMessages.forEach((msg) => {
-      if (activeOrderId && msg.orderId && String(msg.orderId) !== String(activeOrderId)) {
-        past.push(msg);
+      const text = (msg.text || "").toLowerCase();
+      if (
+        text.includes("livrée") || 
+        text.includes("livree") || 
+        text.includes("livré avec succès") || 
+        text.includes("terminée")
+      ) {
+        if (msg.orderId) orderIdsWithDeliveryMsg.add(String(msg.orderId));
+      }
+    });
+
+    // 2. Ranger TOUS les messages de ces commandes dans pastMap (Historique)
+    filteredMessages.forEach((msg) => {
+      const msgOrderId = msg.orderId ? String(msg.orderId) : "GENERAL";
+
+      const isCompletedInDB = msgOrderId && completedOrderIds.has(msgOrderId);
+      const isCompletedByMsg = msgOrderId && orderIdsWithDeliveryMsg.has(msgOrderId);
+
+      if (isCompletedInDB || isCompletedByMsg) {
+        if (!pastMap[msgOrderId]) pastMap[msgOrderId] = [];
+        pastMap[msgOrderId].push(msg);
       } else {
         current.push(msg);
       }
     });
 
-    return { currentOrderMessages: current, pastOrdersMessages: past };
-  }, [filteredMessages, activeOrderId]);
+    return { currentOrderMessages: current, pastOrdersMap: pastMap };
+  }, [filteredMessages, completedOrderIds]);
 
-  const groupMessagesByDay = (msgList) => {
-    const groups = [];
-    msgList.forEach((m) => {
-      const label = dayLabel(m.timestamp);
-      const last = groups[groups.length - 1];
-      if (last && last.label === label) last.items.push(m);
-      else groups.push({ label, items: [m] });
-    });
-    return groups;
+  const toggleExpandOrder = (ordId) => {
+    setExpandedOrders((prev) => ({ ...prev, [ordId]: !prev[ordId] }));
   };
-
-  const currentGrouped = useMemo(() => groupMessagesByDay(currentOrderMessages), [currentOrderMessages]);
-  const pastGrouped = useMemo(() => groupMessagesByDay(pastOrdersMessages), [pastOrdersMessages]);
 
   const renderMessageCard = (msg) => {
     const isLatest = msg.id === latestId;
@@ -613,14 +498,8 @@ export default function ClientInbox({ currentOrder, orderId }) {
         onClick={() => handleSelectMessage(msg)}
         style={{
           ...styles.messageItem,
-          ...(isLatest ? styles.latestItem : {}),
           backgroundColor: isLatest ? "#f0f9ff" : unread ? "#fafafa" : "#ffffff",
-          borderLeft: isLatest
-            ? "5px solid #0284c7"
-            : unread
-            ? "4px solid #38bdf8"
-            : "4px solid transparent",
-          animation: isLatest ? "mamboSlideIn .35s ease-out" : undefined,
+          borderLeft: isLatest ? "5px solid #0284c7" : unread ? "4px solid #38bdf8" : "4px solid transparent",
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 8 }}>
@@ -629,167 +508,137 @@ export default function ClientInbox({ currentOrder, orderId }) {
               {meta.icon} {meta.label}
             </span>
             {isLatest && <span style={styles.latestPill}>DERNIER</span>}
-            {msg.orderId && msg.orderId !== activeOrderId && (
-              <span style={styles.orderTag}>#{msg.orderId}</span>
-            )}
+            {msg.orderId && <span style={styles.orderTag}>#{msg.orderId}</span>}
           </div>
-          <span style={{ fontSize: 11, color: isLatest ? "#0369a1" : "#94a3b8", fontWeight: isLatest ? 700 : 500, whiteSpace: "nowrap" }}>
+          <span style={{ fontSize: 11, color: "#94a3b8", whiteSpace: "nowrap" }}>
             {formatRelative(msg.timestamp)}
           </span>
         </div>
 
-        <h4 style={{
-          margin: "0 0 4px 0",
-          fontSize: isLatest ? 14 : 13,
-          fontWeight: isLatest ? 800 : unread ? 700 : 600,
-          color: isLatest || unread ? "#0f172a" : "#334155",
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-        }}>
+        <h4 style={{ margin: "0 0 4px 0", fontSize: 13, fontWeight: unread ? 700 : 600, color: "#0f172a", display: "flex", alignItems: "center", gap: 6 }}>
           {unread && <span style={styles.unreadDot} />}
           {msg.senderName || "Mambo Express"}
         </h4>
 
-        <p style={{
-          ...styles.previewText,
-          fontSize: isLatest ? 13.5 : 12,
-          fontWeight: isLatest ? 700 : unread ? 600 : 400,
-          color: isLatest ? "#0f172a" : unread ? "#334155" : "#64748b",
-          WebkitLineClamp: isLatest ? 3 : 2,
-        }}>
+        <p style={{ ...styles.previewText, fontSize: 12, color: unread ? "#334155" : "#64748b" }}>
           {msg.text}
         </p>
       </div>
     );
   };
 
-  const headerOrderLabel = activeOrderId
-    ? `Commande #${activeOrderId}`
-    : messages[0]?.orderId
-    ? `Commande #${messages[0].orderId}`
-    : `${messages.length} message${messages.length > 1 ? "s" : ""}`;
-
   return (
     <div style={styles.cardContainer}>
-      <style>{`
-        @keyframes mamboSpin { to { transform: rotate(360deg); } }
-        @keyframes mamboPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(2,132,199,.45); } 50% { box-shadow: 0 0 0 6px rgba(2,132,199,0); } }
-        @keyframes mamboSlideIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
-        @keyframes mamboFadeIn { from { opacity: 0; } to { opacity: 1; } }
-        @keyframes mamboDrawerSlide { from { transform: translateX(100%); } to { transform: translateX(0); } }
-      `}</style>
-
-      {/* En-tête */}
       <div style={styles.header}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <button onClick={() => navigate(-1)} style={styles.backBtn} title="Retour" aria-label="Retour">
+            <ArrowLeft size={18} color="#0f172a" />
+          </button>
           <div style={styles.iconCircle}>
             <Inbox size={20} color="#0284c7" />
           </div>
           <div>
             <h3 style={styles.headerTitle}>Messages & Notifications</h3>
-            <p style={styles.headerSubtitle}>{headerOrderLabel}</p>
+            <p style={styles.headerSubtitle}>{activeOrderId ? `Commande #${activeOrderId}` : "Boîte de réception"}</p>
           </div>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <button
             onClick={() => setFilter(filter === "all" ? "unread" : "all")}
-            style={{
-              ...styles.filterBtn,
-              background: filter === "unread" ? "#0284c7" : "#f1f5f9",
-              color: filter === "unread" ? "#ffffff" : "#475569",
-            }}
+            style={{ ...styles.filterBtn, background: filter === "unread" ? "#0284c7" : "#f1f5f9", color: filter === "unread" ? "#ffffff" : "#475569" }}
           >
-            <Filter size={13} />
-            {filter === "unread" ? "Non lus" : "Tous"}
+            <Filter size={13} /> {filter === "unread" ? "Non lus" : "Tous"}
           </button>
-
           <button
             onClick={() => setMuted((m) => !m)}
-            title={muted ? "Activer le son" : "Couper le son"}
-            aria-label={muted ? "Activer le son" : "Couper le son"}
             style={{ ...styles.filterBtn, background: muted ? "#fee2e2" : "#f1f5f9", color: muted ? "#b91c1c" : "#475569" }}
           >
             {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
           </button>
-
           {unreadCount > 0 && (
-            <>
-              <button onClick={markAllAsRead} style={styles.filterBtn} title="Tout marquer comme lu">
-                <CheckCheck size={14} /> Tout lire
-              </button>
-              <span style={styles.unreadBadge}>
-                {unreadCount} nouveau{unreadCount > 1 ? "x" : ""}
-              </span>
-            </>
+            <button onClick={markAllAsRead} style={styles.filterBtn}>
+              <CheckCheck size={14} /> Tout lire
+            </button>
           )}
         </div>
       </div>
 
-      {!uid && !activeOrderId && (
-        <div style={{ padding: 12, background: "#fef2f2", borderBottom: "1px solid #fee2e2", color: "#991b1b", fontSize: 12, display: "flex", alignItems: "center", gap: 8 }}>
-          <AlertCircle size={16} color="#dc2626" />
-          <span>Connectez-vous pour consulter vos messages.</span>
-        </div>
-      )}
-
-      {/* Liste des Messages */}
       <div style={styles.bodyLayout}>
         {loading ? (
           <div style={styles.loadingBox}>
-            <Loader2 style={{ animation: "mamboSpin 1s linear infinite" }} size={22} color="#0284c7" />
-            <span style={{ fontSize: 13, color: "#64748b" }}>Recherche des messages...</span>
+            <Loader2 className="animate-spin" size={22} color="#0284c7" />
+            <span style={{ fontSize: 13, color: "#64748b" }}>Chargement...</span>
           </div>
         ) : (
           <div style={styles.listColumn}>
             {filteredMessages.length === 0 ? (
               <div style={styles.emptyState}>
                 <Mail size={36} color="#cbd5e1" />
-                <p style={{ margin: "10px 0 0", fontSize: 14, fontWeight: 600, color: "#64748b" }}>
-                  {filter === "unread" ? "Aucun message non lu" : "Aucun message reçu"}
-                </p>
-                <span style={{ fontSize: 12, color: "#94a3b8" }}>
-                  Les mises à jour de votre livraison s'afficheront ici.
-                </span>
+                <p style={{ margin: "10px 0 0", fontSize: 14, fontWeight: 600, color: "#64748b" }}>Aucun message</p>
               </div>
             ) : (
               <>
-                {/* Messages de la commande active */}
-                {currentGrouped.map((group) => (
-                  <div key={group.label}>
-                    <div style={styles.dayLabel}>{group.label}</div>
-                    {group.items.map(renderMessageCard)}
-                  </div>
-                ))}
+                {/* Messages d'une commande en cours */}
+                {currentOrderMessages.map(renderMessageCard)}
 
-                {/* Anciennes commandes (Accordéon) */}
-                {pastOrdersMessages.length > 0 && (
-                  <div style={styles.historyContainer}>
-                    <button
-                      onClick={() => setShowHistory((prev) => !prev)}
-                      style={styles.historyToggleBtn}
-                    >
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <History size={16} color="#64748b" />
-                        <span>
-                          {showHistory ? "Masquer les anciennes commandes" : "Voir les messages des commandes précédentes"}
-                        </span>
-                        <span style={styles.historyCountPill}>{pastOrdersMessages.length}</span>
-                      </div>
-                      {showHistory ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-                    </button>
+                {/* HISTORIQUE DE TOUTES LES COMMANDES LIVRÉES/TERMINÉES */}
+                {Object.keys(pastOrdersMap).length > 0 && (
+                  <div style={{ marginTop: 20, borderTop: "2px dashed #e2e8f0", paddingTop: 10 }}>
+                    <div style={{ padding: "10px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "#64748b" }}>
+                      Commandes Terminées & Livrées ({Object.keys(pastOrdersMap).length})
+                    </div>
 
-                    {showHistory && (
-                      <div style={styles.historyContent}>
-                        {pastGrouped.map((group) => (
-                          <div key={`past-${group.label}`}>
-                            <div style={{ ...styles.dayLabel, background: "#f1f5f9" }}>{group.label}</div>
-                            {group.items.map(renderMessageCard)}
+                    {Object.entries(pastOrdersMap).map(([ordId, msgs]) => {
+                      const isExpanded = !!expandedOrders[ordId];
+                      const lastMsg = msgs[0];
+
+                      return (
+                        <div key={ordId} style={{ margin: "8px 16px", border: "1px solid #e2e8f0", borderRadius: 12, overflow: "hidden", backgroundColor: "#fafafa" }}>
+                          {/* En-tête cliquable : affiche le titre et le nombre total de messages */}
+                          <div
+                            onClick={() => toggleExpandOrder(ordId)}
+                            style={{ padding: 14, display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", backgroundColor: isExpanded ? "#f1f5f9" : "#ffffff" }}
+                          >
+                            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                              <div style={{ width: 32, height: 32, borderRadius: 8, background: "#dcfce7", display: "flex", alignItems: "center", justifyContent: "center", color: "#16a34a" }}>
+                                <ShoppingBag size={16} />
+                              </div>
+                              <div>
+                                <div style={{ fontSize: 13, fontWeight: 800, color: "#0f172a" }}>
+                                  Commande #{ordId !== "GENERAL" ? ordId : "Passée"}
+                                </div>
+                                <div style={{ fontSize: 11, color: "#64748b" }}>
+                                  {msgs.length} message{msgs.length > 1 ? "s" : ""} · {formatRelative(lastMsg?.timestamp)}
+                                </div>
+                              </div>
+                            </div>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#059669", fontSize: 12, fontWeight: 700 }}>
+                              <span>Livrée</span>
+                              {isExpanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+                            </div>
                           </div>
-                        ))}
-                      </div>
-                    )}
+
+                          {/* Dépliage des 5 messages de la course */}
+                          {isExpanded && (
+                            <div style={{ borderTop: "1px solid #e2e8f0", backgroundColor: "#ffffff", padding: "8px 0" }}>
+                              <div style={{ padding: "4px 16px", fontSize: 10, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>
+                                Historique complet de la livraison :
+                              </div>
+                              {msgs.map((m) => (
+                                <div key={m.id} style={{ padding: "10px 16px", borderBottom: "1px solid #f1f5f9", cursor: "pointer" }} onClick={() => handleSelectMessage(m)}>
+                                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "#64748b", marginBottom: 2 }}>
+                                    <strong>{m.senderName || "Mambo"}</strong>
+                                    <span>{formatRelative(m.timestamp)}</span>
+                                  </div>
+                                  <p style={{ margin: 0, fontSize: 12, color: "#334155" }}>{m.text}</p>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </>
@@ -798,53 +647,16 @@ export default function ClientInbox({ currentOrder, orderId }) {
         )}
       </div>
 
-      {/* PANNEAU LATÉRAL DE DÉTAIL (DRAWER MODAL) */}
+      {/* MODAL DE DÉTAIL */}
       {selectedMessage && (
         <div style={styles.modalOverlay} onClick={() => setSelectedMessage(null)}>
           <div style={styles.drawerContainer} onClick={(e) => e.stopPropagation()}>
             <div style={styles.drawerHeader}>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                {(() => {
-                  const meta = getStepMeta(selectedMessage);
-                  return (
-                    <span style={{ ...styles.badgeTag, background: meta.bg, color: meta.color, borderColor: meta.border }}>
-                      {meta.icon} {meta.label}
-                    </span>
-                  );
-                })()}
-                {selectedMessage.orderId && (
-                  <span style={styles.orderTag}>Commande #{selectedMessage.orderId}</span>
-                )}
-              </div>
-              <button
-                onClick={() => setSelectedMessage(null)}
-                style={styles.closeIconButton}
-                title="Fermer le message"
-              >
-                <X size={20} color="#64748b" />
-              </button>
+              <span style={{ fontSize: 13, fontWeight: 800 }}>Détail du message</span>
+              <button onClick={() => setSelectedMessage(null)} style={styles.closeIconButton}><X size={20} /></button>
             </div>
-
             <div style={styles.drawerContent}>
-              <div style={{ marginBottom: 16 }}>
-                <span style={{ fontSize: 11, color: "#64748b", textTransform: "uppercase", fontWeight: 700 }}>
-                  Expéditeur
-                </span>
-                <h3 style={{ margin: "2px 0 0", fontSize: 17, fontWeight: 800, color: "#0f172a" }}>
-                  {selectedMessage.senderName || "Mambo Express"}
-                </h3>
-                <span style={{ fontSize: 12, color: "#64748b", display: "flex", alignItems: "center", gap: 4, marginTop: 4 }}>
-                  <Clock size={13} /> {dayLabel(selectedMessage.timestamp)} à {formatTime(selectedMessage.timestamp)}
-                </span>
-              </div>
-
               <DetailBodyWrapper selectedMessage={selectedMessage} activeOrderId={activeOrderId} />
-            </div>
-
-            <div style={styles.drawerFooter}>
-              <button onClick={() => setSelectedMessage(null)} style={styles.drawerCloseBtn}>
-                Fermer
-              </button>
             </div>
           </div>
         </div>
@@ -854,249 +666,27 @@ export default function ClientInbox({ currentOrder, orderId }) {
 }
 
 const styles = {
-  cardContainer: {
-    background: "#ffffff",
-    borderRadius: 16,
-    border: "1px solid #e2e8f0",
-    boxShadow: "0 4px 20px -2px rgba(0, 0, 0, 0.05)",
-    overflow: "hidden",
-    margin: "0 auto",
-    width: "100%",
-    position: "relative",
-  },
-  header: {
-    padding: "16px 20px",
-    background: "linear-gradient(180deg, #ffffff 0%, #f8fafc 100%)",
-    borderBottom: "1px solid #e2e8f0",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    flexWrap: "wrap",
-    gap: 10,
-  },
-  iconCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    background: "#e0f2fe",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  cardContainer: { background: "#ffffff", borderRadius: 16, border: "1px solid #e2e8f0", boxShadow: "0 4px 20px -2px rgba(0, 0, 0, 0.05)", overflow: "hidden", margin: "0 auto", width: "100%", position: "relative" },
+  header: { padding: "16px 20px", background: "#f8fafc", borderBottom: "1px solid #e2e8f0", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 },
+  backBtn: { background: "#f1f5f9", border: "1px solid #cbd5e1", borderRadius: 10, padding: 8, display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer" },
+  iconCircle: { width: 38, height: 38, borderRadius: 10, background: "#e0f2fe", display: "flex", alignItems: "center", justifyContent: "center" },
   headerTitle: { margin: 0, fontSize: 16, fontWeight: 800, color: "#0f172a" },
   headerSubtitle: { margin: 0, fontSize: 12, color: "#64748b", fontWeight: 500 },
-  filterBtn: {
-    display: "flex",
-    alignItems: "center",
-    gap: 6,
-    border: "none",
-    background: "#f1f5f9",
-    color: "#475569",
-    padding: "6px 12px",
-    borderRadius: 8,
-    fontSize: 12,
-    fontWeight: 600,
-    cursor: "pointer",
-  },
-  unreadBadge: {
-    background: "#ef4444",
-    color: "#ffffff",
-    fontSize: 11,
-    fontWeight: 700,
-    padding: "4px 8px",
-    borderRadius: 20,
-  },
-  bodyLayout: {
-    display: "flex",
-    flexDirection: "column",
-  },
-  loadingBox: {
-    width: "100%",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-    padding: 40,
-  },
-  listColumn: {
-    overflowY: "auto",
-    maxHeight: "75vh",
-  },
-  dayLabel: {
-    position: "sticky",
-    top: 0,
-    zIndex: 1,
-    padding: "6px 18px",
-    fontSize: 10,
-    fontWeight: 800,
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
-    color: "#64748b",
-    background: "#f8fafc",
-    borderBottom: "1px solid #eef2f6",
-  },
-  emptyState: {
-    padding: 40,
-    textAlign: "center",
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  messageItem: {
-    padding: "14px 18px",
-    borderBottom: "1px solid #f1f5f9",
-    cursor: "pointer",
-    transition: "background .2s",
-  },
-  latestItem: {
-    padding: "16px 18px",
-    boxShadow: "inset 0 0 0 1px #bae6fd",
-  },
-  latestPill: {
-    background: "#0284c7",
-    color: "#ffffff",
-    fontSize: 9,
-    fontWeight: 800,
-    letterSpacing: 0.6,
-    padding: "2px 7px",
-    borderRadius: 20,
-    animation: "mamboPulse 1.8s infinite",
-  },
-  orderTag: {
-    background: "#f1f5f9",
-    color: "#475569",
-    fontSize: 10,
-    fontWeight: 700,
-    padding: "2px 6px",
-    borderRadius: 4,
-    border: "1px solid #cbd5e1",
-  },
-  unreadDot: {
-    width: 8,
-    height: 8,
-    borderRadius: "50%",
-    background: "#0284c7",
-    display: "inline-block",
-    flexShrink: 0,
-  },
-  badgeTag: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 4,
-    fontSize: 10,
-    fontWeight: 700,
-    padding: "2px 8px",
-    borderRadius: 6,
-    border: "1px solid",
-  },
-  previewText: {
-    margin: 0,
-    lineHeight: 1.45,
-    display: "-webkit-box",
-    WebkitBoxOrient: "vertical",
-    overflow: "hidden",
-  },
-  historyContainer: {
-    borderTop: "2px dashed #e2e8f0",
-  },
-  historyToggleBtn: {
-    width: "100%",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    padding: "12px 18px",
-    backgroundColor: "#f8fafc",
-    border: "none",
-    borderBottom: "1px solid #e2e8f0",
-    color: "#334155",
-    fontSize: 12,
-    fontWeight: 700,
-    cursor: "pointer",
-    transition: "background 0.2s",
-  },
-  historyCountPill: {
-    backgroundColor: "#cbd5e1",
-    color: "#334155",
-    fontSize: 10,
-    fontWeight: 800,
-    padding: "2px 6px",
-    borderRadius: 10,
-  },
-  historyContent: {
-    backgroundColor: "#fafafa",
-  },
-
-  /* STYLES PANNEAU LATÉRAL / MODALE DÉDIÉE */
-  modalOverlay: {
-    position: "fixed",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: "rgba(15, 23, 42, 0.5)",
-    backdropFilter: "blur(4px)",
-    zIndex: 9999,
-    display: "flex",
-    justifyContent: "flex-end",
-    animation: "mamboFadeIn 0.2s ease-out",
-  },
-  drawerContainer: {
-    width: "100%",
-    maxWidth: "480px",
-    height: "100%",
-    backgroundColor: "#ffffff",
-    boxShadow: "-4px 0 25px rgba(0, 0, 0, 0.15)",
-    display: "flex",
-    flexDirection: "column",
-    animation: "mamboDrawerSlide 0.25s cubic-bezier(0.16, 1, 0.3, 1)",
-  },
-  drawerHeader: {
-    padding: "16px 20px",
-    borderBottom: "1px solid #e2e8f0",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: "#f8fafc",
-  },
-  closeIconButton: {
-    background: "transparent",
-    border: "none",
-    padding: 6,
-    borderRadius: "50%",
-    cursor: "pointer",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    transition: "background 0.2s",
-  },
-  drawerContent: {
-    padding: "20px",
-    flex: 1,
-    overflowY: "auto",
-  },
-  detailBody: {
-    background: "#f8fafc",
-    padding: 18,
-    borderRadius: 14,
-    border: "1px solid #e2e8f0",
-  },
-  drawerFooter: {
-    padding: "16px 20px",
-    borderTop: "1px solid #e2e8f0",
-    backgroundColor: "#ffffff",
-    display: "flex",
-    justifyContent: "flex-end",
-  },
-  drawerCloseBtn: {
-    background: "#0284c7",
-    color: "#ffffff",
-    border: "none",
-    padding: "10px 20px",
-    borderRadius: 10,
-    fontSize: 13,
-    fontWeight: 700,
-    cursor: "pointer",
-    width: "100%",
-  },
+  filterBtn: { display: "flex", alignItems: "center", gap: 6, border: "none", background: "#f1f5f9", color: "#475569", padding: "6px 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer" },
+  bodyLayout: { display: "flex", flexDirection: "column" },
+  loadingBox: { width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 10, padding: 40 },
+  listColumn: { overflowY: "auto", maxHeight: "75vh" },
+  emptyState: { padding: 40, textAlign: "center" },
+  messageItem: { padding: "14px 18px", borderBottom: "1px solid #f1f5f9", cursor: "pointer" },
+  latestPill: { background: "#0284c7", color: "#ffffff", fontSize: 9, fontWeight: 800, padding: "2px 7px", borderRadius: 20 },
+  orderTag: { background: "#f1f5f9", color: "#475569", fontSize: 10, fontWeight: 700, padding: "2px 6px", borderRadius: 4, border: "1px solid #cbd5e1" },
+  unreadDot: { width: 8, height: 8, borderRadius: "50%", background: "#0284c7", display: "inline-block", flexShrink: 0 },
+  badgeTag: { display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10, fontWeight: 700, padding: "2px 8px", borderRadius: 6, border: "1px solid" },
+  previewText: { margin: 0, lineHeight: 1.45, display: "-webkit-box", WebkitBoxOrient: "vertical", overflow: "hidden", WebkitLineClamp: 2 },
+  modalOverlay: { position: "fixed", inset: 0, backgroundColor: "rgba(15, 23, 42, 0.5)", backdropFilter: "blur(4px)", zIndex: 9999, display: "flex", justifyContent: "flex-end" },
+  drawerContainer: { width: "100%", maxWidth: "480px", height: "100%", backgroundColor: "#ffffff", display: "flex", flexDirection: "column" },
+  drawerHeader: { padding: "16px 20px", borderBottom: "1px solid #e2e8f0", display: "flex", alignItems: "center", justifyContent: "space-between", backgroundColor: "#f8fafc" },
+  closeIconButton: { background: "transparent", border: "none", cursor: "pointer" },
+  drawerContent: { padding: "20px", flex: 1, overflowY: "auto" },
+  detailBody: { background: "#f8fafc", padding: 18, borderRadius: 14, border: "1px solid #e2e8f0" },
 };

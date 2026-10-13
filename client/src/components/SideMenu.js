@@ -40,7 +40,7 @@ export default function SideMenu({ isOpen, onClose }) {
             });
           }
 
-          // Écoute en temps réel des messages non lus pour ce livreur
+          // Écoute en temps réel des messages non lus
           const q = query(
             collection(db, 'inAppMessages'),
             where('receiverId', '==', currentUser.uid),
@@ -87,10 +87,9 @@ export default function SideMenu({ isOpen, onClose }) {
 
   return (
     <>
-      {/* Badge ou pastille flottante visible en permanence sur l'écran (hors du menu) pour alerter sans ouvrir le menu */}
       {!isOpen && unreadCount > 0 && (
         <button
-          onClick={() => navigate('/messagerie-livreur')}
+          onClick={() => navigate('/livreur/inbox')}
           className="fixed bottom-6 right-6 z-[998] flex items-center gap-2 bg-red-600 text-white px-4 py-3 rounded-full shadow-2xl hover:bg-red-700 transition-all animate-bounce"
           aria-label="Nouveaux messages"
         >
@@ -101,19 +100,15 @@ export default function SideMenu({ isOpen, onClose }) {
         </button>
       )}
 
-      {/* Si le menu n'est pas ouvert, on s'arrête là */}
       {!isOpen ? null : (
         <div className="fixed inset-0 z-[9999] flex">
-          {/* Overlay de fond sombre avec z-index élevé */}
           <div 
             className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity z-[9999]" 
             onClick={onClose}
           />
 
-          {/* Panneau de menu latéral */}
           <div className="relative flex flex-col w-4/5 max-w-sm h-full bg-white shadow-2xl z-[10000] overflow-y-auto">
             
-            {/* En-tête du menu */}
             <div className="flex items-center justify-between p-5 text-white bg-blue-600">
               <div className="flex items-center gap-3">
                 <div className="flex items-center justify-center w-12 h-12 text-lg font-bold text-white rounded-full bg-white/20 backdrop-blur-md">
@@ -121,7 +116,7 @@ export default function SideMenu({ isOpen, onClose }) {
                 </div>
                 <div>
                   <h2 className="text-base font-bold leading-tight">
-                    {userData?.nomComplet || userData?.nom || "Livreur Partenaire"}
+                    {userData?.nomComplet || userData?.nom || "Utilisateur"}
                   </h2>
                   <p className="text-xs text-blue-100 mt-0.5">
                     {userData?.telephone || userData?.email || "Connecté"}
@@ -137,7 +132,6 @@ export default function SideMenu({ isOpen, onClose }) {
               </button>
             </div>
 
-            {/* Badges de statut si utilisateur connecté */}
             {userData && (
               <div className="flex items-center justify-between px-5 py-3 border-b border-blue-100 bg-blue-50">
                 <span className="flex items-center gap-1.5 text-xs font-medium text-blue-800">
@@ -151,10 +145,7 @@ export default function SideMenu({ isOpen, onClose }) {
               </div>
             )}
 
-            {/* Liste des Liens de Navigation */}
             <nav className="flex-1 px-4 py-4 space-y-1">
-              
-              {/* Accueil */}
               <button
                 onClick={() => handleNavigate('/')}
                 className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium transition-all ${
@@ -170,11 +161,10 @@ export default function SideMenu({ isOpen, onClose }) {
                 <ChevronRight className="w-4 h-4 opacity-50" />
               </button>
 
-              {/* Rechargement Solde (UploadRecu) */}
               <button
                 onClick={() => handleNavigate('/upload-recu')}
                 className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium transition-all ${
-                  isActive('/rechargement') || isActive('/upload-recu')
+                  isActive('/upload-recu')
                     ? 'bg-blue-50 text-blue-600 font-semibold' 
                     : 'text-gray-700 hover:bg-gray-100'
                 }`}
@@ -186,7 +176,6 @@ export default function SideMenu({ isOpen, onClose }) {
                 <span className="text-[10px] bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full font-bold">Wave</span>
               </button>
 
-              {/* Profil Livreur (ProfileLivreur) */}
               <button
                 onClick={() => handleNavigate('/profil-livreur')}
                 className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium transition-all ${
@@ -202,7 +191,6 @@ export default function SideMenu({ isOpen, onClose }) {
                 <ChevronRight className="w-4 h-4 opacity-50" />
               </button>
 
-              {/* Livraisons */}
               <button
                 onClick={() => handleNavigate('/mes-courses')}
                 className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium transition-all ${
@@ -218,36 +206,34 @@ export default function SideMenu({ isOpen, onClose }) {
                 <ChevronRight className="w-4 h-4 opacity-50" />
               </button>
 
-              {/* Messagerie Livreur avec Badge de notification intégré */}
-<button
-  onClick={() => handleNavigate('/livreur/inbox')}
-  className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium transition-all ${
-    isActive('/livreur/inbox')
-      ? 'bg-blue-50 text-blue-600 font-semibold' 
-      : 'text-gray-700 hover:bg-gray-100'
-  }`}
->
-  <div className="flex items-center gap-3">
-    <MessageSquare className="w-5 h-5 text-indigo-600" />
-    <span>Messagerie</span>
-  </div>
-  <div className="flex items-center gap-2">
-    {unreadCount > 0 && (
-      <span className="bg-red-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
-        {unreadCount}
-      </span>
-    )}
-    <ChevronRight className="w-4 h-4 opacity-50" />
-  </div>
-</button>
+              {/* MESSAGERIE AVEC CHANGEMENT DE COULEUR DYNAMIQUE EN ROUGE SI NON LU */}
+              <button
+                onClick={() => handleNavigate('/livreur/inbox')}
+                className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium transition-all ${
+                  isActive('/livreur/inbox')
+                    ? 'bg-blue-50 text-blue-600 font-semibold' 
+                    : 'text-gray-700 hover:bg-gray-100'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <MessageSquare className={`w-5 h-5 ${unreadCount > 0 ? 'text-red-500 animate-pulse' : 'text-indigo-600'}`} />
+                  <span style={{ color: unreadCount > 0 ? '#ef4444' : undefined, fontWeight: unreadCount > 0 ? 'bold' : undefined }}>
+                    Messagerie
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {unreadCount > 0 && (
+                    <span className="bg-red-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full animate-bounce">
+                      {unreadCount}
+                    </span>
+                  )}
+                  <ChevronRight className="w-4 h-4 opacity-50" />
+                </div>
+              </button>
 
             </nav>
 
-            {/* Pied du menu : Assistance & Déconnexion */}
             <div className="p-4 space-y-2 border-t border-gray-100">
-              <p className="px-2 mb-1 text-xs font-medium text-gray-400">
-                Contrôle & Validation des reçus
-              </p>
               <button
                 onClick={() => handleNavigate('/profil-livreur')}
                 className="flex items-center w-full gap-3 px-4 py-3 text-xs font-medium text-gray-600 transition-colors rounded-xl bg-gray-50 hover:bg-gray-100"
