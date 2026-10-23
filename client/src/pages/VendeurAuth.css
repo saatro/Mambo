@@ -1,0 +1,345 @@
+/* ============================================================
+   VENDEUR AUTH — VendeurAuth.css (Header Nettoyé)
+   ============================================================ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+/* ── Page Wrapper ── */
+.premium-container {
+  height: 100vh;
+  background: var(--bg-color);
+  color: var(--text-main);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.premium-header {
+  padding: 20px 16px 14px;
+  height: 111px;
+  text-align: center;
+  position: relative;
+  background: #4f0991;
+  color: #ffffff;
+  border-bottom: 5px solid rgba(233, 195, 5, 0.9);
+  border-radius: 0 0 28px 28px;
+  z-index: 10;
+}
+
+
+/* ── Bouton Retour Flottant ── */
+.back-btn {
+  position: fixed;
+  top: 20px;
+  left: 20px;
+  z-index: 100;
+  background: rgba(67, 66, 66, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #ffffff;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.back-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+  transform: translateX(-2px);
+}
+
+/* ── Scrollable Wrapper ── */
+.scrollable-page {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+/* ── Carte Blanche Principale ── */
+.auth-container {
+  background: #eeeeef; /* Arrière-plan carte sombre livreur */
+  width: 100%;
+  max-width: 420px;
+  border-radius: 28px;
+  padding: 32px 28px;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+  border: 1px solid #e2e2e3a3;
+  box-sizing: border-box;
+  margin: auto; /* Centrage vertical/horizontal irréprochable */
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(15px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Header Intégré & Propre ── */
+.auth-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 24px;
+  background: transparent; /* Suppression du bloc violet massif */
+  padding: 0;
+  border-radius: 0;
+}
+
+/* Badge Icône Boutique */
+.vendeur-badge {
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  background: #10b981; /* Vert Mambo */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 14px;
+  box-shadow: 0 10px 20px rgba(16, 185, 129, 0.25);
+}
+
+/* Titre "Espace Vendeur" */
+.auth-header h1 {
+  font-size: 22px;
+  font-weight: 800;
+  color: #0f172a; /* Bleu/Noir lisible */
+  letter-spacing: -0.5px;
+  margin: 0 0 4px 0;
+}
+
+/* Sous-titre "CONNEXION PARTENAIRE MAMBO" */
+.auth-header p {
+  font-size: 11px;
+  font-weight: 800;
+  color: #10b981; /* Vert lisible */
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  margin: 0;
+}
+
+/* ── Formulaire & Champs ── */
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.input-group {
+  position: relative;
+  width: 100%;
+}
+
+.input-icon {
+  position: absolute;
+  left: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #94a3b8;
+  pointer-events: none;
+}
+
+.input-group input {
+  width: 100%;
+  height: 52px;
+  padding: 0 16px 0 48px;
+  background: #f8fafc;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 16px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #0f172a;
+  outline: none;
+  transition: all 0.2s ease;
+}
+
+.input-group input::placeholder {
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.input-group input:focus {
+  border-color: #10b981;
+  background: #ffffff;
+  box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.1);
+}
+
+/* ── Section Schéma de Sécurité ── */
+.pattern-section {
+  background: #f8fafc;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 20px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.pattern-label {
+  font-size: 11px;
+  font-weight: 800;
+  color: #64748b;
+  letter-spacing: 0.5px;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pattern-wrapper {
+  background: #ffffff;
+  border-radius: 16px;
+  padding: 8px;
+  display: inline-block;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+}
+
+.pattern-wrapper svg circle {
+  fill: #0f172a !important;
+  opacity: 1 !important;
+}
+
+.pattern-wrapper svg line {
+  stroke: #10b981 !important;
+  stroke-width: 3px !important;
+}
+
+/* ── Bouton Principal ── */
+.submit-btn {
+  width: 100%;
+  height: 52px;
+  background: #10b981;
+  color: #ffffff;
+  border: none;
+  border-radius: 16px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(16, 185, 129, 0.3);
+  transition: all 0.2s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.submit-btn:hover:not(:disabled) {
+  background: #059669;
+  transform: translateY(-1px);
+  box-shadow: 0 12px 24px rgba(16, 185, 129, 0.35);
+}
+
+.submit-btn:disabled {
+  background: #cbd5e1;
+  box-shadow: none;
+  cursor: not-allowed;
+  color: #94a3b8;
+}
+
+/* ── Divider (OU) ── */
+.divider {
+  position: relative;
+  font-size: 10px;
+  font-weight: 800;
+  color: #cbd5e1;
+  letter-spacing: 1.2px;
+  text-align: center;
+  margin: 4px 0;
+}
+
+.divider::before,
+.divider::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 38%;
+  height: 1px;
+  background: #e2e8f0;
+}
+
+.divider::before { left: 0; }
+.divider::after  { right: 0; }
+
+/* ── Bouton Google ── */
+.google-auth-btn {
+  width: 100%;
+  height: 52px;
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #334155;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.google-auth-btn:hover:not(:disabled) {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+/* ── Footer / Lien Inscription ── */
+.auth-footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid #f1f5f9;
+  text-align: center;
+}
+
+.signup-link {
+  background: none;
+  border: none;
+  color: #10b981;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  text-decoration: none;
+  letter-spacing: 0.3px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: color 0.2s ease;
+}
+
+.signup-link:hover {
+  color: #059669;
+  text-decoration: underline;
+}
+
+.animate-spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+/* ── Mobile ── */
+@media (max-width: 480px) {
+  .vendeur-auth-page {
+    padding: 12px;
+  }
+  .auth-container {
+    padding: 28px 18px;
+    border-radius: 24px;
+  }
+}

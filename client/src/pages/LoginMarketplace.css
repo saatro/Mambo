@@ -1,0 +1,334 @@
+/* --- CONFIGURATION DES VARIABLES --- */
+:root {
+  --accent: #7c3aed; /* Violet Mambo Premium */
+  --bg-deep: #f0f2f5;
+  --card-glass: #1e293b; /* Fond sombre harmonisé */
+  --border-glass: #334155;
+  --input-bg: #0f172a;
+}
+
+.login-container {
+  min-height: 100vh;
+  width: 100vw;
+  background: radial-gradient(circle at top right, #fbfbfc, #8702f35e);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  position: relative;
+  overflow-y: auto;
+}
+
+.login-container::before {
+  content: "";
+  position: absolute;
+  top: -10%;
+  right: -10%;
+  width: 300px;
+  height: 300px;
+  background: var(--accent);
+  filter: blur(120px);
+  opacity: 0.15;
+  border-radius: 50%;
+}
+
+/* --- CARTE CONTENEUR PRINCIPALE (SCELLÉE) --- */
+.login-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--card-glass);
+  border: 1px solid var(--border-glass);
+  border-radius: 28px;
+  padding: 0 0 28px 0; /* Important : 0 en haut pour sceller le header */
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+  position: relative;
+  overflow: hidden; /* Fusionne les coins arrondis avec le header */
+  animation: slideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(30px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.back-btn {
+  position: fixed;
+  top: 20px;
+  left: 20px;
+  background: rgba(30, 41, 59, 0.8);
+  border: 1px solid #334155;
+  color: #fcbb09;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  z-index: 20;
+  backdrop-filter: blur(8px);
+}
+
+.back-btn:hover {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* --- HEADER INTÉGRÉ ET SCELLÉ EN HAUT DE LA CARTE --- */
+.login-header {
+  width: 100%;
+  padding: 24px 16px 16px;
+  text-align: center;
+  background: #4f0991;
+  color: #ffffff;
+  border-bottom: 5px solid rgba(233, 195, 5, 0.9);
+  border-radius: 0 0 20px 20px; /* Arrondi uniquement en bas */
+  margin-bottom: 24px;
+  box-sizing: border-box;
+}
+
+.login-logo-wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.login-brand-logo {
+  height: 45px;
+  width: auto;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 10px rgba(124, 58, 237, 0.3));
+}
+
+.login-brand-subtext {
+  font-size: 0.6rem;
+  font-weight: 800;
+  color: #fde047;
+  letter-spacing: 3px;
+  opacity: 0.9;
+}
+
+.login-header p {
+  color: #fde047;
+  font-size: 0.75rem;
+  font-weight: 700;
+  margin-top: 6px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+/* --- CORPS DU FORMULAIRE (AVEC PADDING LATÉRAL) --- */
+.login-form,
+.google-tab-content-market {
+  padding: 0 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.input-group {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.input-icon {
+  position: absolute;
+  left: 16px;
+  color: #94a3b8;
+  transition: color 0.3s ease;
+}
+
+.input-group input {
+  width: 100%;
+  background: var(--input-bg);
+  border: 1.5px solid #334155;
+  border-radius: 16px;
+  padding: 15px 16px 15px 48px;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  outline: none;
+  transition: all 0.3s ease;
+  box-sizing: border-box;
+}
+
+.input-group input::placeholder {
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.input-group input:focus {
+  border-color: var(--accent);
+  background: #0f172a;
+  box-shadow: 0 0 0 4px rgba(124, 58, 237, 0.15);
+}
+
+/* --- BOUTON VALIDER --- */
+.login-submit-btn {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 16px;
+  padding: 16px;
+  font-weight: 800;
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 6px;
+  box-shadow: 0 10px 20px rgba(124, 58, 237, 0.25);
+  width: 100%;
+}
+
+.login-submit-btn:hover:not(:disabled) {
+  background: #6d28d9;
+  transform: translateY(-1px);
+}
+
+.login-submit-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* --- FOOTER --- */
+.login-footer {
+  text-align: center;
+  margin-top: 24px;
+  font-size: 13px;
+  color: #94a3b8;
+  font-weight: 600;
+  padding: 0 24px;
+}
+
+.login-footer a {
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 800;
+  margin-left: 6px;
+}
+
+.login-footer a:hover {
+  text-decoration: underline;
+}
+
+.animate-spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* ── Système de Tabs pour la Marketplace ── */
+.auth-tabs-marketplace {
+  display: flex;
+  background: #0f172a;
+  border-radius: 14px;
+  padding: 4px;
+  margin: 0 24px 20px 24px;
+  border: 1px solid #334155;
+  box-sizing: border-box;
+}
+
+.tab-btn-market {
+  flex: 1;
+  padding: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #94a3b8;
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 0.25s ease;
+}
+
+.tab-btn-market.active {
+  background: var(--accent);
+  color: #ffffff;
+  box-shadow: 0 4px 15px rgba(124, 58, 237, 0.3);
+}
+
+/* ── Section Schéma MamboLock ── */
+.market-pattern-section {
+  background: #0f172a;
+  border: 1.5px solid #334155;
+  border-radius: 20px;
+  padding: 14px;
+  text-align: center;
+}
+
+.market-pattern-label {
+  font-size: 11px;
+  font-weight: 800;
+  color: #94a3b8;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  letter-spacing: 0.5px;
+}
+
+.market-pattern-wrapper {
+  background: #ffffff;
+  border-radius: 16px;
+  padding: 8px;
+  display: inline-block;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+}
+
+.market-pattern-wrapper svg circle {
+  fill: #0f172a !important;
+  opacity: 1 !important;
+}
+
+.market-pattern-wrapper svg line {
+  stroke: var(--accent) !important;
+  stroke-width: 4px !important;
+}
+
+/* ── Vue Onglet Google ── */
+.google-tab-content-market {
+  padding: 10px 24px 5px 24px;
+  text-align: center;
+}
+
+.google-notice-market {
+  font-size: 13px;
+  color: #94a3b8 !important;
+  line-height: 1.5;
+  margin-bottom: 20px;
+  font-weight: 500;
+}
+
+.google-btn-marketplace {
+  width: 100%;
+  height: 50px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  color: #334155;
+  font-size: 14px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.03);
+}
+
+.google-btn-marketplace:hover {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  transform: translateY(-1px);
+}
