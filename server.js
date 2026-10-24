@@ -19,7 +19,6 @@ import pino from "pino";
 dotenv.config({ path: path.resolve(process.cwd(), ".env") });
 
 // 🔄 ALIAS INTELLIGENT POUR GENIUSPAY
-// Cela permet d'utiliser la clé secrète (recommandée) tout en gardant la compatibilité
 process.env.GENIUSPAY_API_KEY = process.env.GENIUSPAY_SECRET_KEY || process.env.GENIUSPAY_API_KEY;
 
 const app = express();
@@ -98,7 +97,6 @@ app.post("/api/extract-cni", verifyFirebaseToken, async (req, res) => {
       return res.status(400).json({ success: false, error: "Image manquante." });
     }
 
-    // Protection anti-DoS : Vérification de la taille réelle (max 8 Mo)
     const bufferSize = Buffer.from(imageBase64, 'base64').length;
     if (bufferSize > 8 * 1024 * 1024) {
       return res.status(400).json({ success: false, error: "L'image est trop volumineuse (maximum 8 Mo)." });
@@ -124,7 +122,6 @@ app.post("/api/extract-cni", verifyFirebaseToken, async (req, res) => {
       "Ne devine rien, n'invente aucun nom. Réponds STRICTEMENT au format texte brut avec uniquement le nom complet en majuscules (ex: DUGUY KOUASSI JEAN). " +
       "S'il y a un doute, prends les lignes indiquées sur la carte.";
 
-    console.log(`[CNI] Envoi de l'image à Gemini (${model})...`);
     const response = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -157,7 +154,6 @@ app.post("/api/extract-cni", verifyFirebaseToken, async (req, res) => {
     }
 
     const extractedText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
-    console.log("[CNI] ✅ Analyse réussie. Texte extrait :", extractedText);
     res.status(200).json({ success: true, text: extractedText });
   } catch (err) {
     console.error("❌ Erreur Route /api/extract-cni:", err.message);
@@ -166,12 +162,9 @@ app.post("/api/extract-cni", verifyFirebaseToken, async (req, res) => {
 });
 
 // ==========================================
-// ==========================================
 // 2.B. VOIE PRINCIPALE : PAIEMENT AUTOMATIQUE GENIUSPAY
 // ==========================================
 
-// Route pour générer le lien de paiement GeniusPay depuis l'application
-// paymentType: "order" (défaut) | "recharge_solde" | "commission"
 app.post("/api/payment/geniuspay", verifyFirebaseToken, async (req, res) => {
   try {
     console.log("[GeniusPay] Requête reçue :", req.body);
@@ -182,7 +175,7 @@ app.post("/api/payment/geniuspay", verifyFirebaseToken, async (req, res) => {
       return res.status(400).json({ success: false, error: "Champs requis manquants (montant, téléphone, orderId)." });
     }
 
-    const apiKey = process.env.GENIUSPAY_SECRET_KEY;
+    const apiKey = process.env.GENIUSPAY_SECRET_KEY || process.env.GENIUSPAY_API_KEY;
     const apiUrl = process.env.GENIUSPAY_API_URL || "https://geniuspay.ci/api/v1/merchant";
 
     if (!apiKey) {
@@ -194,8 +187,6 @@ app.post("/api/payment/geniuspay", verifyFirebaseToken, async (req, res) => {
     const type = allowedTypes.includes(paymentType) ? paymentType : "order";
     const metaUserId = userId || req.user?.uid || null;
 
-    console.log(`[GeniusPay] Envoi requête à l'API GeniusPay (${apiUrl}/payments)...`);
-    
     const response = await fetch(`${apiUrl}/payments`, {
       method: "POST",
       headers: {
@@ -216,7 +207,6 @@ app.post("/api/payment/geniuspay", verifyFirebaseToken, async (req, res) => {
     });
 
     const data = await response.json();
-    console.log("[GeniusPay] Réponse API :", data);
 
     if (!response.ok) {
       console.error("❌ Erreur GeniusPay API:", data);
@@ -230,7 +220,6 @@ app.post("/api/payment/geniuspay", verifyFirebaseToken, async (req, res) => {
       throw new Error("Lien de paiement introuvable dans la réponse de GeniusPay.");
     }
 
-    console.log("[GeniusPay] ✅ Lien généré avec succès :", urlPaiement);
     res.status(200).json({ success: true, paymentUrl: urlPaiement });
 
   } catch (err) {
@@ -239,7 +228,6 @@ app.post("/api/payment/geniuspay", verifyFirebaseToken, async (req, res) => {
   }
 });
 
-// Webhook GeniusPay : commande OU recharge solde (selon metadata.payment_type)
 app.post("/api/webhook/geniuspay", async (req, res) => {
   try {
     const event = req.body;
@@ -253,9 +241,6 @@ app.post("/api/webhook/geniuspay", async (req, res) => {
       const transactionId = event?.transaction_id || event?.id || event?.data?.id;
       const paidAmount = Number(event?.amount || event?.data?.amount || 0);
 
-      console.log(`[Webhook] Type de paiement : ${paymentType} | Commande : ${orderId} | Montant : ${paidAmount} | Transaction : ${transactionId}`);
-
-      // ——— Recharge solde (UploadRecu / livreurs) ———
       if (paymentType === "recharge_solde" && orderId) {
         const rechargeRef = db.collection("recharges_solde").doc(orderId);
         const rechargeSnap = await rechargeRef.get();
@@ -267,22 +252,17 @@ app.post("/api/webhook/geniuspay", async (req, res) => {
           userId = userId || rd.userId;
           userName = rd.userName || userName;
           if (rd.status === "credite") {
-            console.log(`[GeniusPay Webhook] Recharge ${orderId} déjà créditée — skip`);
             return res.status(200).json({ received: true, duplicate: true });
           }
         }
 
         if (userId && paidAmount > 0) {
-          console.log(`[GeniusPay Webhook] Crédit du solde pour l'utilisateur ${userId}...`);
           const payRef = db.collection("paiements_verifies").doc(String(transactionId || `GP_${orderId}`));
           const userRef = db.collection("users").doc(userId);
 
           await db.runTransaction(async (tx) => {
             const paySnap = await tx.get(payRef);
-            if (paySnap.exists) {
-              console.log(`[GeniusPay Webhook] Transaction ${transactionId} déjà vérifiée — skip.`);
-              return;
-            }
+            if (paySnap.exists) return;
 
             tx.set(payRef, {
               userId,
@@ -320,16 +300,10 @@ app.post("/api/webhook/geniuspay", async (req, res) => {
             body: `${paidAmount.toLocaleString()} F ont été crédités sur votre solde via GeniusPay.`,
             type: "recharge_solde_ok",
           });
-
-          console.log(`[GeniusPay Webhook] ✅ Solde crédité de +${paidAmount} F pour ${userId} (recharge ${orderId})`);
-        } else {
-          console.warn(`[GeniusPay Webhook] ⚠️ Impossible de créditer : userId manquant ou montant nul.`);
         }
-
         return res.status(200).json({ received: true });
       }
 
-      // ——— Commission coursier (PayerCommission) ———
       if (paymentType === "commission" && orderId) {
         const orderRef = db.collection("orders").doc(orderId);
         const orderSnap = await orderRef.get();
@@ -347,8 +321,6 @@ app.post("/api/webhook/geniuspay", async (req, res) => {
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
           });
 
-          console.log(`[GeniusPay Webhook] Commission ${paidAmount} F validée pour commande ${orderId}`);
-
           const orderData = orderSnap.data();
           const coursierId = orderData?.coursierId || orderData?.assignedCoursierId;
           if (coursierId) {
@@ -361,11 +333,9 @@ app.post("/api/webhook/geniuspay", async (req, res) => {
             });
           }
         }
-
         return res.status(200).json({ received: true });
       }
 
-      // ——— Commande (flux panier / vendeur) ———
       if (orderId) {
         const orderRef = db.collection("orders").doc(orderId);
         const orderSnap = await orderRef.get();
@@ -382,8 +352,6 @@ app.post("/api/webhook/geniuspay", async (req, res) => {
             inAppMessage: `✅ Paiement de ${paidAmount.toLocaleString()} F validé automatiquement via GeniusPay !`,
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
           });
-
-          console.log(`[GeniusPay Webhook] Commande ${orderId} validée automatiquement avec succès !`);
 
           const vendeurId = orderData?.vendeurId || orderData?.vendorId;
           if (vendeurId) {
@@ -436,7 +404,7 @@ if (!admin.apps.length) {
     }
 
     if (!projectId || !clientEmail || !rawPrivateKey) {
-      console.error("❌ ERREUR CRITIQUE : Identifiants Firebase introuvables (ni fichier local, ni variables d'environnement).");
+      console.error("❌ ERREUR CRITIQUE : Identifiants Firebase introuvables.");
       process.exit(1);
     }
 
@@ -459,7 +427,6 @@ const db = admin.firestore();
 
 async function safeSendMessage(sock, jid, content) {
   try {
-    console.log(`[WHATSAPP SEND] 📤 Envoi vers ${jid} | Contenu :`, typeof content === 'string' ? content : JSON.stringify(content));
     return await sock.sendMessage(jid, content);
   } catch (err) {
     console.error(`[WHATSAPP SEND ERROR] ❌ Échec envoi vers ${jid} :`, err.message);
@@ -488,7 +455,6 @@ async function sendInAppNotification({ userId, title, body, type, courseId, orde
       timestamp: admin.firestore.FieldValue.serverTimestamp(),
       ...extra,
     });
-    console.log(`[IN-APP NOTIF] 📝 ${userId} | ${type || "system"}`);
   } catch (e) {
     console.warn("[IN-APP NOTIF ERROR]:", e.message);
   }
@@ -511,7 +477,6 @@ async function sendWhatsAppToVendor(sock, vendorId, messageText) {
 
     if (targetJid) {
       await safeSendMessage(sock, targetJid, { text: messageText });
-      console.log(`[WHATSAPP VENDEUR DIRECT] 📤 Envoyé vers ${targetJid}`);
     }
   } catch (err) {
     console.warn("[WhatsApp Vendeur Direct Error]:", err.message);
@@ -593,7 +558,6 @@ async function callGeminiReceiptVerification({ base64Image, merchantAttendu, mon
     process.env.REACT_APP_GEMINI_API_KEY;
 
   if (!apiKey) {
-    console.error("❌ GEMINI_API_KEY manquant — vérification IA impossible.");
     throw new Error("Configuration IA manquante. Contactez l'assistance Mambo.");
   }
 
@@ -636,7 +600,6 @@ Montant attendu : ${amountHint != null ? amountHint : "non spécifié (extraire 
 isAmountCorrect = true si montant extrait == montant attendu (quand fourni), sinon true si montant > 0 visible.`;
 
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-  console.log(`🔍 Gemini Vision (${model}) | marchand=${merchantHint} | montantAttendu=${amountHint}`);
 
   const body = {
     contents: [
@@ -665,8 +628,6 @@ isAmountCorrect = true si montant extrait == montant attendu (quand fourni), sin
     });
 
     if (!response.ok) {
-      const errBody = await response.text().catch(() => "");
-      console.error(`❌ Gemini HTTP ${response.status}:`, errBody.slice(0, 400));
       throw new Error(`Erreur API Gemini (${response.status}). Renvoyez une capture nette du reçu Wave.`);
     }
 
@@ -684,7 +645,6 @@ isAmountCorrect = true si montant extrait == montant attendu (quand fourni), sin
     if (fetchErr.message && (fetchErr.message.includes("Gemini") || fetchErr.message.includes("IA"))) {
       throw fetchErr;
     }
-    console.error("❌ Échec appel Gemini:", fetchErr.message);
     throw new Error("Impossible de contacter le service de vérification IA. Réessayez.");
   }
 
@@ -696,7 +656,6 @@ isAmountCorrect = true si montant extrait == montant attendu (quand fourni), sin
     }
     parsed = JSON.parse(cleaned);
   } catch (_) {
-    console.error("❌ JSON Gemini invalide:", rawText.slice(0, 500));
     throw new Error("L'IA n'a pas pu lire le reçu de façon fiable. Envoyez une capture complète depuis Wave.");
   }
 
@@ -722,7 +681,6 @@ isAmountCorrect = true si montant extrait == montant attendu (quand fourni), sin
       .slice(0, 20)
       .toUpperCase();
     transactionId = `WAVE_${hash}`;
-    console.warn(`[Gemini] transactionId manquant → fallback ${transactionId}`);
   }
 
   let amountMatches = true;
@@ -1076,9 +1034,6 @@ async function connectToWhatsApp() {
         realPhoneNumber = msg.key.remoteJidAlt.replace(/@.*$/, "").replace(/\D/g, "");
       }
 
-      console.log(`\n----------------------------------------`);
-      console.log(`[WHATSAPP MESSAGE REÇU] 📩 JID: ${remoteJid} | Numéro extrait: ${realPhoneNumber || "Inconnu"}`);
-
       let userCheckSnap = { empty: true };
 
       userCheckSnap = await db.collection("users").where("whatsappLid", "==", remoteJid).limit(1).get();
@@ -1101,7 +1056,6 @@ async function connectToWhatsApp() {
       }
 
       if (userCheckSnap.empty && currentLid) {
-        console.log(`[Plan B] 🔄 Recherche d'un profil en attente de liaison (whatsappLid vide)...`);
         try {
           const fallbackSnap = await db.collection("users")
             .where("whatsappLid", "==", "")
@@ -1111,7 +1065,6 @@ async function connectToWhatsApp() {
 
           if (!fallbackSnap.empty) {
             userCheckSnap = fallbackSnap;
-            console.log(`[Plan B Réussi] 🎯 Utilisateur non lié trouvé automatiquement : ${userCheckSnap.docs[0].id}`);
           } else {
             const fallbackSnap2 = await db.collection("users")
               .where("whatsappLid", "==", "")
@@ -1119,7 +1072,6 @@ async function connectToWhatsApp() {
               .get();
             if (!fallbackSnap2.empty) {
               userCheckSnap = fallbackSnap2;
-              console.log(`[Plan B Réussi (Sans tri)] 🎯 Utilisateur non lié trouvé : ${userCheckSnap.docs[0].id}`);
             }
           }
         } catch (planBErr) {
@@ -1128,7 +1080,6 @@ async function connectToWhatsApp() {
       }
 
       if (userCheckSnap.empty) {
-        console.log(`[Ignoré] ⚠️ Aucun utilisateur enregistré ne correspond au JID : ${remoteJid}`);
         continue;
       }
 
@@ -1141,18 +1092,12 @@ async function connectToWhatsApp() {
           whatsappLid: currentLid,
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
-        console.log(`[LID Lié] 🔗 Le champ whatsappLid a été configuré automatiquement pour l'utilisateur : ${senderId} (${currentLid})`);
       }
-
-      console.log(`[Utilisateur Identifié] 👤 Nom : ${senderData.nom || senderData.nomComplet || senderData.nomBoutique} | ID : ${senderId}`);
 
       const isImage = msg.message?.imageMessage || msg.message?.extendedTextMessage?.contextInfo?.quotedMessage?.imageMessage;
       if (!isImage) {
-        console.log(`[Message Texte] 💬 Message reçu sans image. Aucune action de paiement requise.`);
         continue;
       }
-
-      console.log(`[Reçu Détecté] 📷 Une image (reçu Wave) a été reçue. Lancement du traitement...`);
 
       let base64Image = null;
       try {
@@ -1212,7 +1157,6 @@ async function connectToWhatsApp() {
           }
 
           if (orderSnap.empty) {
-            console.log(`[Client] ℹ️ Aucune commande d'achat active pour le client ${senderId}. Reçu ignoré.`);
             continue;
           }
 
@@ -1242,7 +1186,6 @@ async function connectToWhatsApp() {
               : !dataIA.checklist?.isStatusCompleted
                 ? "transaction non complétée"
                 : "reçu invalide");
-          console.log(`[Rejet Reçu] ❌ ${reason}`);
           await safeSendMessage(sock, remoteJid, {
             text: `⚠️ *Reçu rejeté par sécurité*\n\nMotif : ${reason}.\n\nOuvrez Wave → Historique → partagez le *reçu complet*.`,
           });
