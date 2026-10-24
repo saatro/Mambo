@@ -18,6 +18,10 @@ import pino from "pino";
 
 dotenv.config({ path: path.resolve(process.cwd(), ".env") });
 
+// 🔄 ALIAS INTELLIGENT POUR GENIUSPAY
+// Cela permet d'utiliser la clé secrète (recommandée) tout en gardant la compatibilité
+process.env.GENIUSPAY_API_KEY = process.env.GENIUSPAY_SECRET_KEY || process.env.GENIUSPAY_API_KEY;
+
 const app = express();
 const PORT = process.env.PORT || 10000;
 
@@ -178,7 +182,7 @@ app.post("/api/payment/geniuspay", verifyFirebaseToken, async (req, res) => {
       return res.status(400).json({ success: false, error: "Champs requis manquants (montant, téléphone, orderId)." });
     }
 
-    const apiKey = process.env.GENIUSPAY_API_KEY;
+    const apiKey = process.env.GENIUSPAY_SECRET_KEY;
     const apiUrl = process.env.GENIUSPAY_API_URL || "https://geniuspay.ci/api/v1/merchant";
 
     if (!apiKey) {
@@ -324,7 +328,7 @@ app.post("/api/webhook/geniuspay", async (req, res) => {
 
         return res.status(200).json({ received: true });
       }
-      
+
       // ——— Commission coursier (PayerCommission) ———
       if (paymentType === "commission" && orderId) {
         const orderRef = db.collection("orders").doc(orderId);
