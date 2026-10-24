@@ -18,13 +18,13 @@ import pino from "pino";
 
 dotenv.config({ path: path.resolve(process.cwd(), ".env") });
 
-// 🔄 ALIAS INTELLIGENT POUR GENIUSPAY
+// 🔄 ALIAS INTELLIGENT POUR GENIUSPAY[cite: 7]
 process.env.GENIUSPAY_API_KEY = process.env.GENIUSPAY_SECRET_KEY || process.env.GENIUSPAY_API_KEY;
 
 const app = express();
 const PORT = process.env.PORT || 10000;
 
-// 🛡️ CONFIGURATION PROXY RENDER (POUR RATE LIMIT)
+// 🛡️ CONFIGURATION PROXY RENDER (POUR RATE LIMIT)[cite: 7]
 app.set("trust proxy", 1);
 
 // ==========================================
@@ -165,16 +165,18 @@ app.post("/api/extract-cni", verifyFirebaseToken, async (req, res) => {
 });
 
 // ==========================================
-// 2.B. VOIE PRINCIPALE : PAIEMENT AUTOMATIQUE GENIUSPAY
+// 2.B. VOIE PRINCIPALE : PAIEMENT AUTOMATIQUE GENIUSPAY (ROBUSTE & DIAGNOSTIC)
 // ==========================================
 
 app.post("/api/payment/geniuspay", verifyFirebaseToken, async (req, res) => {
   try {
-    console.log("[GeniusPay] Requête reçue :", req.body);
+    console.log("----------------------------------------");
+    console.log("[GeniusPay DEBUG] Requête reçue du client :", JSON.stringify(req.body));
+    
     const { amount, customerPhone, customerName, orderId, paymentType, userId } = req.body;
 
     if (!amount || !customerPhone || !orderId) {
-      console.error("[GeniusPay] ❌ Champs manquants :", { amount, customerPhone, orderId });
+      console.error("[GeniusPay DEBUG] ❌ Champs requis manquants :", { amount, customerPhone, orderId });
       return res.status(400).json({ success: false, error: "Champs requis manquants (montant, téléphone, orderId)." });
     }
 
@@ -182,7 +184,7 @@ app.post("/api/payment/geniuspay", verifyFirebaseToken, async (req, res) => {
     const apiUrl = process.env.GENIUSPAY_API_URL || "https://geniuspay.ci/api/v1/merchant";
 
     if (!apiKey) {
-      console.error("[GeniusPay] ❌ Clé API absente des variables d'environnement.");
+      console.error("[GeniusPay DEBUG] ❌ Clé API absente des variables d'environnement.");
       return res.status(500).json({ success: false, error: "Clé API GeniusPay non configurée sur le serveur." });
     }
 
@@ -190,44 +192,57 @@ app.post("/api/payment/geniuspay", verifyFirebaseToken, async (req, res) => {
     const type = allowedTypes.includes(paymentType) ? paymentType : "order";
     const metaUserId = userId || req.user?.uid || null;
 
+    const payloadToSend = {
+      amount: Number(amount),
+      currency: "XOF",
+      phone: String(customerPhone).trim(),
+      customer_name: customerName || "Client Mambo",
+      metadata: {
+        order_id: String(orderId),
+        payment_type: type,
+        user_id: metaUserId,
+      },
+    };
+
+    console.log(`[GeniusPay DEBUG] Envoi vers ${apiUrl}/payments | Payload :`, JSON.stringify(payloadToSend));
+
     const response = await fetch(`${apiUrl}/payments`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "X-API-Key": apiKey,
+        "Authorization": `Bearer ${apiKey}`
       },
-      body: JSON.stringify({
-        amount: Number(amount),
-        currency: "XOF",
-        phone: customerPhone,
-        customer_name: customerName || "Client Mambo",
-        metadata: {
-          order_id: orderId,
-          payment_type: type,
-          user_id: metaUserId,
-        },
-      }),
+      body: JSON.stringify(payloadToSend),
     });
 
-    const data = await response.json();
+    const rawResponseText = await response.text();
+    console.log(`[GeniusPay DEBUG] Réponse brute reçue (HTTP ${response.status}) :`, rawResponseText);
+
+    let data;
+    try {
+      data = JSON.parse(rawResponseText);
+    } catch (parseErr) {
+      throw new Error(`L'API GeniusPay a renvoyé du contenu non-JSON (HTTP ${response.status}) : ${rawResponseText.substring(0, 200)}`);
+    }
 
     if (!response.ok) {
-      console.error("❌ Erreur GeniusPay API:", data);
-      throw new Error(data.message || "Erreur lors de la création du paiement GeniusPay.");
+      const errorMsg = data.message || data.error || `Erreur HTTP ${response.status} de l'agrégateur`;
+      throw new Error(errorMsg);
     }
 
-    const urlPaiement = data.payment_url || data.link || data.checkout_url;
+    const urlPaiement = data.payment_url || data.link || data.checkout_url || data.url;
     
     if (!urlPaiement) {
-      console.error("[GeniusPay] ❌ Aucune URL de paiement trouvée dans la réponse.", data);
-      throw new Error("Lien de paiement introuvable dans la réponse de GeniusPay.");
+      throw new Error(`L'API a répondu OK mais aucune URL de paiement n'a été trouvée dans : ${rawResponseText}`);
     }
 
-    res.status(200).json({ success: true, paymentUrl: urlPaiement });
+    console.log("[GeniusPay DEBUG] ✅ URL de paiement générée avec succès :", urlPaiement);
+    return res.status(200).json({ success: true, paymentUrl: urlPaiement });
 
   } catch (err) {
-    console.error("❌ Erreur /api/payment/geniuspay:", err.message);
-    res.status(500).json({ success: false, error: err.message });
+    console.error("❌ ERREUR CRITIQUE /api/payment/geniuspay :", err.message);
+    return res.status(500).json({ success: false, error: err.message });
   }
 });
 
@@ -385,7 +400,7 @@ app.listen(PORT, "0.0.0.0", () => {
 });
 
 // ==========================================
-// 3. INITIALISATION DE FIREBASE ADMIN (HYBRIDE & SÉCURISÉE)
+// 3. INITIALISATION DE FIREBASE ADMIN (HYBRIDE & SÉCURISÉE)[cite: 7]
 // ==========================================
 const LEGACY_MERCHANT_NAME = process.env.LEGACY_MERCHANT_NAME || "LEGACY";
 const serviceAccountPath = path.resolve(process.cwd(), "serviceAccountKey.json");
@@ -525,7 +540,7 @@ function toLocalCiPhone(raw) {
 }
 
 // ==========================================
-// 5. VOIE ALTERNATIVE : TRAITEMENT & REÇUS WAVE (IA GEMINI)
+// 5. VOIE ALTERNATIVE : TRAITEMENT & REÇUS WAVE (IA GEMINI)[cite: 7]
 // ==========================================
 
 const PASS_FREE_PRICES = {
@@ -987,7 +1002,6 @@ async function connectToWhatsApp() {
 
   sock.ev.on("creds.update", saveCreds);
 
-  // Demande sécurisée du code d'appairage une fois la connexion initiée ou ouverte
   if (!sock.authState.creds.registered) {
     const phoneNumber = "2250778073456";
     let pairingRequested = false;
