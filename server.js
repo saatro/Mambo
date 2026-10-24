@@ -24,6 +24,9 @@ process.env.GENIUSPAY_API_KEY = process.env.GENIUSPAY_SECRET_KEY || process.env.
 const app = express();
 const PORT = process.env.PORT || 10000;
 
+// 🛡️ CONFIGURATION PROXY RENDER (POUR RATE LIMIT)
+app.set("trust proxy", 1);
+
 // ==========================================
 // 2. CONFIGURATION DE LA SÉCURITÉ ET DES CORS
 // ==========================================
@@ -984,16 +987,25 @@ async function connectToWhatsApp() {
 
   sock.ev.on("creds.update", saveCreds);
 
+  // Demande sécurisée du code d'appairage une fois la connexion initiée ou ouverte
   if (!sock.authState.creds.registered) {
     const phoneNumber = "2250778073456";
-    setTimeout(async () => {
-      try {
-        const code = await sock.requestPairingCode(phoneNumber);
-        console.log(`\n🔑 CODE D'APPAIRAGE WHATSAPP BUSINESS : ${code}\n`);
-      } catch (err) {
-        console.error("Erreur génération code d'appairage :", err);
+    let pairingRequested = false;
+
+    sock.ev.on("connection.update", async (update) => {
+      const { connection } = update;
+      if ((connection === "open" || connection === "connecting") && !pairingRequested && !sock.authState.creds.registered) {
+        pairingRequested = true;
+        setTimeout(async () => {
+          try {
+            const code = await sock.requestPairingCode(phoneNumber);
+            console.log(`\n🔑 CODE D'APPAIRAGE WHATSAPP BUSINESS : ${code}\n`);
+          } catch (err) {
+            console.error("Erreur génération code d'appairage :", err.message);
+          }
+        }, 3000);
       }
-    }, 4000);
+    });
   }
 
   sock.ev.on("connection.update", (update) => {
