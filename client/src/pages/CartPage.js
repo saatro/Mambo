@@ -338,7 +338,7 @@ export default function CartPage() {
   };
 
   // API backend Mambo (GeniusPay + webhook)
-  const API_BASE = process.env.REACT_APP_API_URL || "https://pwa-backend-psyy.onrender.com";
+  const API_BASE = process.env.REACT_APP_API_URL || "https://mambo-livraison-service-web.onrender.com";
 
   /**
    * Crée les commandes en attente de paiement, puis :

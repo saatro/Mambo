@@ -10,7 +10,7 @@ import './UploadRecu.css';
 
 const ADMIN_PHONE = '0778073456';
 const WAVE_LINK = 'https://pay.wave.com/m/M_ci_fAQd8MgriWne/c/ci/';
-const API_BASE = process.env.REACT_APP_API_URL || "https://pwa-backend-psyy.onrender.com";
+const API_BASE = process.env.REACT_APP_API_URL || "https://mambo-livraison-service-web.onrender.com";
 
 export default function UploadRecu() {
   const navigate = useNavigate();

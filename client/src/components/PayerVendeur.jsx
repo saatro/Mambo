@@ -17,7 +17,7 @@ import {
 import { auth, db } from "../firebase";
 
 const ASSISTANCE_PHONE = "2250778073456";
-const API_BASE = process.env.REACT_APP_API_URL || "https://pwa-backend-psyy.onrender.com";
+const API_BASE = process.env.REACT_APP_API_URL || "https://mambo-livraison-service-web.onrender.com";
 
 function normalizeWaveValue(val) {
   if (!val) return "";

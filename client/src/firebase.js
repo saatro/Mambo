@@ -18,6 +18,11 @@ const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 auth.settings.appVerificationDisabledForTesting = true; 
 
+// Exposition sécurisée pour récupérer le token dans la console du navigateur (utile pour les tests cURL)
+if (typeof window !== 'undefined') {
+  window.auth = auth;
+}
+
 // Ajout et exportation de googleProvider pour l'authentification Google
 export const googleProvider = new GoogleAuthProvider();
 
