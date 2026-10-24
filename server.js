@@ -18,8 +18,9 @@ import pino from "pino";
 
 dotenv.config({ path: path.resolve(process.cwd(), ".env") });
 
-// 🔄 ALIAS INTELLIGENT POUR GENIUSPAY[cite: 7]
-process.env.GENIUSPAY_API_KEY = process.env.GENIUSPAY_SECRET_KEY || process.env.GENIUSPAY_API_KEY;
+// Alias GeniusPay (pk_ + sk_)
+process.env.GENIUSPAY_API_KEY = process.env.GENIUSPAY_API_KEY || process.env.GENIUSPAY_PUBLIC_KEY;
+process.env.GENIUSPAY_API_SECRET = process.env.GENIUSPAY_API_SECRET || process.env.GENIUSPAY_SECRET_KEY;
 
 const app = express();
 const PORT = process.env.PORT || 10000;
@@ -165,38 +166,70 @@ app.post("/api/extract-cni", verifyFirebaseToken, async (req, res) => {
 });
 
 // ==========================================
-// 2.B. VOIE PRINCIPALE : PAIEMENT AUTOMATIQUE GENIUSPAY (ROBUSTE & DIAGNOSTIC)
+// 2.B. VOIE PRINCIPALE : PAIEMENT AUTOMATIQUE GENIUSPAY
+// Doc : https://pay.genius.ci/doc
+// Headers : X-API-Key (pk_...) + X-API-Secret (sk_...)
+// Base : https://pay.genius.ci/api/v1/merchant
+// Min : 200 XOF
+// paymentType: order | recharge_solde | commission
 // ==========================================
-
 app.post("/api/payment/geniuspay", verifyFirebaseToken, async (req, res) => {
   try {
-    console.log("----------------------------------------");
-    console.log("[GeniusPay DEBUG] Requête reçue du client :", JSON.stringify(req.body));
-    
+    console.log("[GeniusPay] Requête reçue :", JSON.stringify(req.body));
+
     const { amount, customerPhone, customerName, orderId, paymentType, userId } = req.body;
 
     if (!amount || !customerPhone || !orderId) {
-      console.error("[GeniusPay DEBUG] ❌ Champs requis manquants :", { amount, customerPhone, orderId });
-      return res.status(400).json({ success: false, error: "Champs requis manquants (montant, téléphone, orderId)." });
+      return res.status(400).json({
+        success: false,
+        error: "Champs requis manquants (montant, téléphone, orderId).",
+      });
     }
 
-    const apiKey = process.env.GENIUSPAY_SECRET_KEY || process.env.GENIUSPAY_API_KEY;
-    const apiUrl = process.env.GENIUSPAY_API_URL || "https://geniuspay.ci/api/v1/merchant";
+    const amountNum = Number(amount);
+    if (!Number.isFinite(amountNum) || amountNum < 200) {
+      return res.status(400).json({
+        success: false,
+        error: "Montant minimum GeniusPay : 200 XOF.",
+      });
+    }
 
-    if (!apiKey) {
-      console.error("[GeniusPay DEBUG] ❌ Clé API absente des variables d'environnement.");
-      return res.status(500).json({ success: false, error: "Clé API GeniusPay non configurée sur le serveur." });
+    const apiKey = process.env.GENIUSPAY_API_KEY;
+    const apiSecret = process.env.GENIUSPAY_API_SECRET;
+    const apiUrl = (process.env.GENIUSPAY_API_URL || "https://pay.genius.ci/api/v1/merchant").replace(/\/$/, "");
+
+    if (!apiKey || !apiSecret) {
+      console.error("[GeniusPay] Clés manquantes (GENIUSPAY_API_KEY + GENIUSPAY_API_SECRET).");
+      return res.status(500).json({
+        success: false,
+        error: "Clés API GeniusPay non configurées sur le serveur (GENIUSPAY_API_KEY + GENIUSPAY_API_SECRET).",
+      });
     }
 
     const allowedTypes = ["order", "recharge_solde", "commission"];
     const type = allowedTypes.includes(paymentType) ? paymentType : "order";
     const metaUserId = userId || req.user?.uid || null;
 
-    const payloadToSend = {
-      amount: Number(amount),
+    // Normaliser téléphone CI
+    let phone = String(customerPhone).replace(/\s+/g, "").replace(/^\+/, "");
+    if (phone.startsWith("225") && phone.length >= 12) {
+      phone = "+" + phone;
+    } else if (phone.length === 10 && phone.startsWith("0")) {
+      phone = "+225" + phone;
+    } else if (phone.length === 9) {
+      phone = "+2250" + phone;
+    } else if (!phone.startsWith("+")) {
+      phone = "+225" + phone;
+    }
+
+    const payload = {
+      amount: amountNum,
       currency: "XOF",
-      phone: String(customerPhone).trim(),
-      customer_name: customerName || "Client Mambo",
+      description: `Mambo ${type} #${orderId}`,
+      customer: {
+        phone,
+        name: customerName || "Client Mambo",
+      },
       metadata: {
         order_id: String(orderId),
         payment_type: type,
@@ -204,46 +237,76 @@ app.post("/api/payment/geniuspay", verifyFirebaseToken, async (req, res) => {
       },
     };
 
-    console.log(`[GeniusPay DEBUG] Envoi vers ${apiUrl}/payments | Payload :`, JSON.stringify(payloadToSend));
+    console.log(`[GeniusPay] POST ${apiUrl}/payments`, JSON.stringify(payload));
 
     const response = await fetch(`${apiUrl}/payments`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "X-API-Key": apiKey,
-        "Authorization": `Bearer ${apiKey}`
+        "X-API-Secret": apiSecret,
       },
-      body: JSON.stringify(payloadToSend),
+      body: JSON.stringify(payload),
     });
 
-    const rawResponseText = await response.text();
-    console.log(`[GeniusPay DEBUG] Réponse brute reçue (HTTP ${response.status}) :`, rawResponseText);
+    const rawText = await response.text();
+    console.log(`[GeniusPay] HTTP ${response.status} →`, rawText.substring(0, 500));
 
     let data;
     try {
-      data = JSON.parse(rawResponseText);
-    } catch (parseErr) {
-      throw new Error(`L'API GeniusPay a renvoyé du contenu non-JSON (HTTP ${response.status}) : ${rawResponseText.substring(0, 200)}`);
+      data = JSON.parse(rawText);
+    } catch {
+      throw new Error(`Réponse GeniusPay non-JSON (HTTP ${response.status}) : ${rawText.substring(0, 200)}`);
     }
 
     if (!response.ok) {
-      const errorMsg = data.message || data.error || `Erreur HTTP ${response.status} de l'agrégateur`;
-      throw new Error(errorMsg);
+      const rawErr =
+        data?.message ||
+        data?.error ||
+        data?.errors?.[0]?.message ||
+        data?.errors?.[0] ||
+        `Erreur HTTP ${response.status} GeniusPay`;
+      const errMsg =
+        typeof rawErr === "string"
+          ? rawErr
+          : rawErr && typeof rawErr === "object"
+            ? rawErr.message || JSON.stringify(rawErr)
+            : String(rawErr);
+      throw new Error(errMsg);
     }
 
-    const urlPaiement = data.payment_url || data.link || data.checkout_url || data.url;
-    
-    if (!urlPaiement) {
-      throw new Error(`L'API a répondu OK mais aucune URL de paiement n'a été trouvée dans : ${rawResponseText}`);
+    const paymentUrl =
+      data?.data?.checkout_url ||
+      data?.data?.payment_url ||
+      data?.checkout_url ||
+      data?.payment_url ||
+      data?.link ||
+      data?.url;
+
+    if (!paymentUrl) {
+      throw new Error(`Aucune URL de paiement dans la réponse GeniusPay : ${rawText.substring(0, 300)}`);
     }
 
-    console.log("[GeniusPay DEBUG] ✅ URL de paiement générée avec succès :", urlPaiement);
-    return res.status(200).json({ success: true, paymentUrl: urlPaiement });
-
+    console.log("[GeniusPay] ✅ URL générée :", paymentUrl);
+    return res.status(200).json({ success: true, paymentUrl });
   } catch (err) {
-    console.error("❌ ERREUR CRITIQUE /api/payment/geniuspay :", err.message);
-    return res.status(500).json({ success: false, error: err.message });
+    const msg =
+      typeof err?.message === "string"
+        ? err.message
+        : typeof err === "string"
+          ? err
+          : JSON.stringify(err);
+    console.error("❌ Erreur /api/payment/geniuspay :", msg);
+    return res.status(500).json({ success: false, error: msg });
   }
+});
+
+// GET webhook = health-check navigateur
+app.get("/api/webhook/geniuspay", (req, res) => {
+  res.status(200).json({
+    ok: true,
+    message: "Webhook GeniusPay actif. Utilisez POST pour les notifications de paiement.",
+  });
 });
 
 app.post("/api/webhook/geniuspay", async (req, res) => {
