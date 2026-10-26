@@ -1,55 +1,4 @@
-/* --- CONFIGURATION DES VARIABLES --- */
-:root {
-  --accent: #7c3aed; /* Violet Mambo Premium */
-  --bg-deep: #f0f2f5;
-  --card-glass: #1e293b; /* Fond sombre harmonisé */
-  --border-glass: #334155;
-  --input-bg: #0f172a;
-}
 
-.login-container {
-  min-height: 100vh;
-  width: 100vw;
-  background: radial-gradient(circle at top right, #fbfbfc, #8702f35e);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  position: relative;
-  overflow-y: auto;
-}
-
-.login-container::before {
-  content: "";
-  position: absolute;
-  top: -10%;
-  right: -10%;
-  width: 300px;
-  height: 300px;
-  background: var(--accent);
-  filter: blur(120px);
-  opacity: 0.15;
-  border-radius: 50%;
-}
-
-/* --- CARTE CONTENEUR PRINCIPALE (SCELLÉE) --- */
-.login-card {
-  width: 100%;
-  max-width: 420px;
-  background: var(--card-glass);
-  border: 1px solid var(--border-glass);
-  border-radius: 28px;
-  padding: 0 0 28px 0; /* Important : 0 en haut pour sceller le header */
-  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
-  position: relative;
-  overflow: hidden; /* Fusionne les coins arrondis avec le header */
-  animation: slideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-@keyframes slideUp {
-  from { opacity: 0; transform: translateY(30px); }
-  to { opacity: 1; transform: translateY(0); }
-}
 
 .back-btn {
   position: fixed;
@@ -66,7 +15,7 @@
   justify-content: center;
   cursor: pointer;
   transition: all 0.3s ease;
-  z-index: 20;
+  z-index: 100;
   backdrop-filter: blur(8px);
 }
 
@@ -84,7 +33,7 @@
   color: #ffffff;
   border-bottom: 5px solid rgba(233, 195, 5, 0.9);
   border-radius: 0 0 20px 20px; /* Arrondi uniquement en bas */
-  margin-bottom: 24px;
+  margin-bottom: 34px;
   box-sizing: border-box;
 }
 
@@ -96,7 +45,7 @@
 }
 
 .login-brand-logo {
-  height: 45px;
+  height: 55px;
   width: auto;
   object-fit: contain;
   filter: drop-shadow(0 4px 10px rgba(124, 58, 237, 0.3));
@@ -112,7 +61,7 @@
 
 .login-header p {
   color: #fde047;
-  font-size: 0.75rem;
+  font-size: 0.65rem;
   font-weight: 700;
   margin-top: 6px;
   letter-spacing: 1px;
@@ -204,6 +153,7 @@
   color: #94a3b8;
   font-weight: 600;
   padding: 0 24px;
+  margin-bottom: 34px;
 }
 
 .login-footer a {
@@ -258,41 +208,42 @@
 
 /* ── Section Schéma MamboLock ── */
 .market-pattern-section {
-  background: #0f172a;
-  border: 1.5px solid #334155;
-  border-radius: 20px;
-  padding: 14px;
-  text-align: center;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  
 }
 
 .market-pattern-label {
-  font-size: 11px;
-  font-weight: 800;
-  color: #94a3b8;
-  margin-bottom: 12px;
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #64748b;
   letter-spacing: 0.5px;
 }
 
-.market-pattern-wrapper {
-  background: #ffffff;
-  border-radius: 16px;
-  padding: 8px;
-  display: inline-block;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
-}
 
 .market-pattern-wrapper svg circle {
   fill: #0f172a !important;
   opacity: 1 !important;
+  align-items: center;
+  justify-content: center;
 }
 
 .market-pattern-wrapper svg line {
   stroke: var(--accent) !important;
   stroke-width: 4px !important;
+  align-items: center;
+  justify-content: center;
+  
+
 }
 
 /* ── Vue Onglet Google ── */

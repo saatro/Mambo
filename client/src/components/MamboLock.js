@@ -1,26 +1,24 @@
 import React, { useState, useEffect, useRef } from "react";
-import "../pages/LoginClient.css"; // Correction du chemin d'import du CSS
 
-export default function MamboLock({ onChange, loading, size = 150 }) {
+export default function MamboLock({ onChange, loading, size = 210 }) {
   const [dots, setDots] = useState([]);
   const [currentLine, setCurrentLine] = useState(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const containerRef = useRef(null);
 
-  // Initialisation des 9 points de la grille 3x3
+  // Grille 3x3 répartie uniformément sur la taille (ex: 210px)
   const gridDots = [
-    { id: 1, x: 25, y: 25 },
-    { id: 2, x: 75, y: 25 },
-    { id: 3, x: 125, y: 25 },
-    { id: 4, x: 25, y: 75 },
-    { id: 5, x: 75, y: 75 },
-    { id: 6, x: 125, y: 75 },
-    { id: 7, x: 25, y: 125 },
-    { id: 8, x: 75, y: 125 },
-    { id: 9, x: 125, y: 125 },
+    { id: 1, x: 35, y: 35 },
+    { id: 2, x: 105, y: 35 },
+    { id: 3, x: 175, y: 35 },
+    { id: 4, x: 35, y: 105 },
+    { id: 5, x: 105, y: 105 },
+    { id: 6, x: 175, y: 105 },
+    { id: 7, x: 35, y: 175 },
+    { id: 8, x: 105, y: 175 },
+    { id: 9, x: 175, y: 175 },
   ];
 
-  // Gestion des événements tactiles et souris avec { passive: false } pour éviter l'avertissement preventDefault
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -44,7 +42,7 @@ export default function MamboLock({ onChange, loading, size = 150 }) {
 
     for (let dot of gridDots) {
       const distance = Math.hypot(dot.x - x, dot.y - y);
-      if (distance < 25) {
+      if (distance < 30) {
         return dot.id;
       }
     }
@@ -96,12 +94,28 @@ export default function MamboLock({ onChange, loading, size = 150 }) {
     <div 
       ref={containerRef}
       className="mambo-lock-container"
-      style={{ width: size, height: size, position: "relative", touchAction: "none" }}
+      style={{ 
+        width: size, 
+        height: size, 
+        position: "relative", 
+        touchAction: "none",
+        margin: "0 auto" // Centre le conteneur dans son parent
+      }}
       onMouseUp={handleEnd}
       onMouseLeave={handleEnd}
       onTouchEnd={handleEnd}
     >
-      <svg className="mambo-svg-lines" style={{ width: "100%", height: "100%", position: "absolute", top: 0, left: 0, pointerEvents: "none" }}>
+      <svg 
+        className="mambo-svg-lines" 
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          width: "100%",
+          height: "100%",
+          pointerEvents: "none"
+        }}
+      >
         {/* Lignes déjà validées */}
         {dots.map((dotId, index) => {
           if (index === 0) return null;
@@ -115,8 +129,8 @@ export default function MamboLock({ onChange, loading, size = 150 }) {
               y1={prevDot.y}
               x2={currDot.x}
               y2={currDot.y}
-              stroke="#10b981"
-              strokeWidth="3"
+              stroke="#4f0991"
+              strokeWidth="4"
               strokeLinecap="round"
             />
           );
@@ -129,8 +143,8 @@ export default function MamboLock({ onChange, loading, size = 150 }) {
             y1={currentLine.y1}
             x2={currentLine.x2}
             y2={currentLine.y2}
-            stroke="#10b981"
-            strokeWidth="3"
+            stroke="#4f0991"
+            strokeWidth="4"
             strokeLinecap="round"
           />
         )}
@@ -145,16 +159,17 @@ export default function MamboLock({ onChange, loading, size = 150 }) {
             className={`mambo-dot ${isSelected ? "selected" : ""}`}
             style={{
               position: "absolute",
-              left: dot.x - 6,
+              left: dot.x - 12,
               top: dot.y - 12,
-              width: 21,
-              height: 21,
-              borderRadius: "34%",
-              background: isSelected ? "#10b981" : "rgba(255, 255, 255, 0.2)",
-              border: "1px solid #10b981",
+              width: 24,
+              height: 24,
+              borderRadius: "50%",
+              background: isSelected ? "#4f0991" : "rgba(16, 185, 129, 0.15)",
+              border: "1px solid #4f0991",
               cursor: "pointer",
               transition: "background 0.2s, transform 0.2s",
-              transform: isSelected ? "scale(1.2)" : "scale(1)"
+              transform: isSelected ? "scale(1.25)" : "scale(1)",
+              zIndex: 2
             }}
             onMouseDown={(e) => handleStart(dot.id, e.clientX, e.clientY)}
             onMouseEnter={(e) => {

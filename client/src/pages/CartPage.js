@@ -39,16 +39,11 @@ function hashOrMaskData(str) {
   return '****';
 }
 
-// Statut initial :
-// - boutique online → en_attente_paiement (reçus articles → bot → paye_ia_valide)
-// - supermarché online → en_attente_paiement (articles d'abord ; commission 500 F coursier plus tard)
-// - COD → attente_livreur
 const determineInitialStatus = (type, { payOnDelivery = false } = {}) => {
   if (payOnDelivery) return 'attente_livreur';
   return 'en_attente_paiement';
 };
 
-// Notification unifiée (compatible bot, VendeurInbox, relais WhatsApp)
 async function creerNotificationAutomatique(orderId, userId) {
   try {
     const body = `Votre commande ${orderId} a bien été enregistrée. Mambo vous informera de l'évolution de votre livraison.`;
@@ -176,18 +171,18 @@ export default function CartPage() {
     return filteredCart.reduce((acc, item) => acc + (Number(item.prix || 0) * (item.quantity || 1)), 0);
   }, [filteredCart]);
 
-  // Vérification de la validité des vendeurs
   const activeVendorsList = useMemo(() => {
     if (selectedVendorId === 'ALL') return vendorsInCart;
     return vendorsInCart.filter(v => v.id === selectedVendorId);
   }, [vendorsInCart, selectedVendorId]);
 
+  // Correction : Un vendeur actif est autorisé s'il est actif et (vérifié OU certifié avec doc fournie OU en attente admin)
   const allVendorsAllowed = useMemo(() => {
     if (loadingVendors || activeVendorsList.length === 0) return false;
     return activeVendorsList.every(v => {
       const st = vendorsStatusMap[v.id];
       if (!st) return false;
-      return st.isVerified && st.isActive;
+      return st.isActive && (st.isVerified || st.legalCertified || st.pendingAdminReview);
     });
   }, [activeVendorsList, vendorsStatusMap, loadingVendors]);
 
@@ -243,7 +238,6 @@ export default function CartPage() {
     return unsubscribe;
   }, []);
 
-  // Géolocalisation directe sur la carte
   const handleGetLocation = () => {
     if (!navigator.geolocation) return toast.error("La géolocalisation n'est pas supportée par votre navigateur.");
     setIsLocating(true);
@@ -282,7 +276,6 @@ export default function CartPage() {
     };
   };
 
-  // Écoute de la confirmation de paiement Wave pour le panier
   useEffect(() => {
     if (currentOrderDocIds.length === 0) return;
 
@@ -290,7 +283,6 @@ export default function CartPage() {
       return onSnapshot(doc(db, "orders", docId), (docSnap) => {
         if (docSnap.exists()) {
           const orderData = docSnap.data();
-          // Aligné avec le bot WhatsApp qui écrit paye_ia_valide après validation Gemini
           const paidStatuses = [
             "en_attente_coursier",
             "paye",
@@ -331,20 +323,14 @@ export default function CartPage() {
 
   const ensureVendorVerified = () => {
     if (!allVendorsAllowed) {
-      toast.error("Une ou plusieurs boutiques sélectionnées ne sont pas validées par Mambo.");
+      toast.error("Une ou plusieurs boutiques sélectionnées ne sont pas valides.");
       return false;
     }
     return true;
   };
 
-  // API backend Mambo (GeniusPay + webhook)
-  const API_BASE = process.env.REACT_APP_API_URL || "https://mambo-livraison-service-web.onrender.com";
+  const API_BASE = "https://mambo-livraison-service-web.onrender.com";
 
-  /**
-   * Crée les commandes en attente de paiement, puis :
-   * - mode geniuspay (défaut) → appelle /api/payment/geniuspay et ouvre le lien
-   * - mode wave (alternative) → affiche le modal Wave + envoi du reçu
-   */
   const createPendingOrders = async () => {
     const recipient = buildRecipientFields();
     const createdDocIds = [];
@@ -395,61 +381,50 @@ export default function CartPage() {
     return { createdDocIds, totalAmount, recipient };
   };
 
-    const launchGeniusPay = async (orderDocId, amount, customerPhone, customerName) => {
+  const launchGeniusPay = async (orderDocId, amount, customerPhone, customerName) => {
+    const token = await auth.currentUser.getIdToken();
+    const res = await fetch(`${API_BASE}/api/payment/geniuspay`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        amount: Number(amount),
+        customerPhone: String(customerPhone).replace(/\s/g, ""),
+        customerName: customerName || "Client Mambo",
+        orderId: orderDocId,
+        paymentType: "order",
+      }),
+    });
+
+    const textResponse = await res.text();
+    let data;
     try {
-      const token = await auth.currentUser.getIdToken();
-      const res = await fetch(`${API_BASE}/api/payment/geniuspay`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          amount: Number(amount),
-          customerPhone: String(customerPhone).replace(/\s/g, ""),
-          customerName: customerName || "Client Mambo",
-          orderId: orderDocId,
-        }),
-      });
-
-      // 1. Lire la réponse en texte brut pour éviter le crash "Unexpected token <"
-      const textResponse = await res.text();
-      let data;
-      
-      try {
-        data = JSON.parse(textResponse);
-      } catch (parseError) {
-        // Si ce n'est pas du JSON, c'est que Render a renvoyé du HTML (erreur 502, 504, etc.)
-        console.error("Réponse non-JSON de Render :", textResponse.substring(0, 200));
-        throw new Error("Le serveur de paiement est en cours de démarrage ou a rencontré une erreur. Veuillez patienter 30 secondes et réessayer.");
-      }
-
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || "Impossible de générer le lien GeniusPay.");
-      }
-
-      const paymentUrl = data.paymentUrl;
-      if (!paymentUrl) {
-        throw new Error("Lien de paiement GeniusPay manquant dans la réponse.");
-      }
-
-      // 2. Ouvrir le lien GeniusPay
-      const newWindow = window.open(paymentUrl, "_blank", "noopener,noreferrer");
-      
-      // Si le navigateur bloque l'ouverture (popup blocker)
-      if (!newWindow || newWindow.closed || typeof newWindow.closed === 'undefined') {
-        toast.warning("Veuillez autoriser les pop-ups pour être redirigé vers GeniusPay.");
-      }
-      
-      return paymentUrl;
-      
-    } catch (error) {
-      // On remonte l'erreur pour que le bouton se débloque
-      throw error; 
+      data = JSON.parse(textResponse);
+    } catch {
+      console.error("[GeniusPay] Réponse non-JSON:", textResponse.substring(0, 300));
+      throw new Error("Le serveur de paiement est indisponible ou en cours de démarrage. Réessayez dans 30 secondes.");
     }
+
+    if (!res.ok || !data.success) {
+      const raw = data?.error ?? data?.message ?? data;
+      const msg = typeof raw === "string" ? raw : "Impossible de générer le lien GeniusPay.";
+      throw new Error(msg);
+    }
+
+    const paymentUrl = data.paymentUrl;
+    if (!paymentUrl) {
+      throw new Error("Lien de paiement GeniusPay manquant dans la réponse.");
+    }
+
+    const win = window.open(paymentUrl, "_blank", "noopener,noreferrer");
+    if (!win || win.closed || typeof win.closed === "undefined") {
+      toast.warning("Autorisez les pop-ups pour ouvrir GeniusPay.");
+    }
+    return paymentUrl;
   };
 
-  // Traitement Paiement en Ligne : GeniusPay (principal) ou Wave (alternative)
   const handleInitiateOnlinePayment = async () => {
     if (!user || filteredCart.length === 0) return;
     if (!ensureDeliveryInfo()) return;
@@ -476,22 +451,10 @@ export default function CartPage() {
           user.displayName ||
           "Client Mambo";
 
-        // Un lien GeniusPay par commande (montants exacts par boutique)
-        // Pour une seule boutique : un seul onglet. Pour multi : on ouvre le premier
-        // et on indique le total ; le webhook valide chaque orderId reçu.
-        if (createdDocIds.length === 1) {
-          await launchGeniusPay(createdDocIds[0], totalAmount, phone, name);
-        } else {
-          // Multi-boutiques : paiement groupé sur le premier orderId + montant total
-          // (le serveur marque ce doc ; les autres restent en attente jusqu'à validation liée)
-          await launchGeniusPay(createdDocIds[0], totalAmount, phone, name);
-        }
-        toast.info(
-          "Lien GeniusPay ouvert. Finalisez le paiement. Validation automatique dès confirmation."
-        );
+        await launchGeniusPay(createdDocIds[0], totalAmount, phone, name);
+        toast.info("Lien GeniusPay ouvert. Finalisez le paiement. Validation automatique dès confirmation.");
         setShowWaveModal(false);
       } else {
-        // Alternative : modal Wave + envoi du reçu (ancienne logique)
         setShowWaveModal(true);
       }
     } catch (e) {
@@ -502,7 +465,6 @@ export default function CartPage() {
     }
   };
 
-  // Traitement Paiement à la livraison : Génère une commande par boutique
   const handleCashOnDelivery = async () => {
     if (!user || filteredCart.length === 0) return;
     if (!ensureDeliveryInfo()) return;
@@ -605,7 +567,6 @@ export default function CartPage() {
           </div>
         ) : (
           <>
-            {/* SELECTION ET REGROUPEMENT DES BOUTIQUES */}
             {vendorsInCart.length > 1 && (
               <div style={{ background: '#f8fafc', padding: '12px 16px', borderRadius: '16px', marginBottom: '16px', border: '1px solid #e2e8f0' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px', color: '#0284c7' }}>
@@ -614,9 +575,6 @@ export default function CartPage() {
                     Commandes multi-boutiques ({vendorsInCart.length} enseignes)
                   </span>
                 </div>
-                <p style={{ fontSize: '11px', color: '#64748b', marginBottom: '10px', lineHeight: '1.4' }}>
-                  Votre panier contient des articles de plusieurs commerces. Vous pouvez passer la commande globale ou traiter boutique par boutique :
-                </p>
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   <button
                     onClick={() => setSelectedVendorId('ALL')}
@@ -658,7 +616,6 @@ export default function CartPage() {
               </div>
             )}
 
-            {/* AVERTISSEMENTS VALIDATION DES ENSEIGNES */}
             {!loadingVendors && !allVendorsAllowed && (
               <div style={{
                 background: '#fef2f2',
@@ -673,34 +630,10 @@ export default function CartPage() {
                 <ShieldAlert size={22} color="#ef4444" style={{ flexShrink: 0, marginTop: 2 }} />
                 <div>
                   <p style={{ margin: 0, fontSize: 13, fontWeight: 900, color: '#991b1b' }}>
-                    Une ou plusieurs boutiques sont en attente de validation
+                    Boutique non disponible
                   </p>
                   <p style={{ margin: '6px 0 0', fontSize: 12, color: '#b91c1c', lineHeight: 1.45, fontWeight: 600 }}>
-                    Les paiements et commandes pour ces enseignes sont bloqués jusqu'à validation par l'administration Mambo.
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {forceCodOnly && !loadingVendors && (
-              <div style={{
-                background: '#fff7ed',
-                border: '1.5px solid #fed7aa',
-                borderRadius: 16,
-                padding: '14px 16px',
-                marginBottom: 16,
-                display: 'flex',
-                gap: 12,
-                alignItems: 'flex-start',
-              }}>
-                <ShieldAlert size={20} color="#ea580c" style={{ flexShrink: 0, marginTop: 2 }} />
-                <div>
-                  <p style={{ margin: 0, fontSize: 12, fontWeight: 900, color: '#9a3412' }}>
-                    Paiement à la livraison imposé
-                  </p>
-                  <p style={{ margin: '6px 0 0', fontSize: 11.5, color: '#c2410c', lineHeight: 1.45, fontWeight: 600 }}>
-                    Certaines enseignes de votre panier ne possèdent pas de certification légale.
-                    Seul le <strong>paiement à la livraison (COD)</strong> est disponible.
+                    La boutique sélectionnée est actuellement inactive.
                   </p>
                 </div>
               </div>
@@ -804,10 +737,18 @@ export default function CartPage() {
                 <div className="total-amount" style={{ fontSize: '18px', fontWeight: '900', color: '#0f172a' }}>{total.toLocaleString()} F CFA</div>
               </div>
 
+              {/* CORRECTION DE L'AFFICHAGE DU PAIEMENT À LA LIVRAISON SELON LA DOCUMENTATION DU COMMERCE */}
               {forceCodOnly ? (
-                <div style={{ display: 'flex', itemsAlign: 'center', gap: '8px', marginBottom: '8px', fontSize: '12px', fontWeight: '700', color: '#c2410c' }}>
-                  <input type="checkbox" checked readOnly disabled style={{ width: '16px', height: '16px', accentColor: '#ea580c' }} />
-                  <span>Paiement à la livraison (boutique non certifiée)</span>
+                <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '12px', padding: '10px 12px', marginBottom: '8px' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: '700', color: '#c2410c', cursor: 'default' }}>
+                    <input
+                      type="checkbox"
+                      checked={true}
+                      disabled
+                      style={{ width: '16px', height: '16px', accentColor: '#ea580c' }}
+                    />
+                    <span>Paiement à la livraison obligatoire (Boutique sans documentation légale)</span>
+                  </label>
                 </div>
               ) : (
                 allVendorsAllowed && (
@@ -881,7 +822,7 @@ export default function CartPage() {
                 {loadingVendors
                   ? 'VÉRIFICATION EN COURS...'
                   : !allVendorsAllowed
-                    ? 'BOUTIQUE NON VALIDÉE'
+                    ? 'BOUTIQUE INDISPONIBLE'
                     : (forceCodOnly || payOnDelivery)
                       ? `VALIDER LA COMMANDE (${activeVendorsList.length} BOUTIQUE${activeVendorsList.length > 1 ? 'S' : ''})`
                       : isGeniusLoading
@@ -892,11 +833,6 @@ export default function CartPage() {
                 }
               </button>
 
-              {!allVendorsAllowed && !loadingVendors && (
-                <p style={{ fontSize: '11px', color: '#ef4444', textAlign: 'center', marginTop: '6px', fontWeight: '700' }}>
-                  Paiement bloqué — validation admin requise.
-                </p>
-              )}
               {allVendorsAllowed && !isAddressFilled && (
                 <p className="address-hint-msg" style={{ fontSize: '11px', color: '#ef4444', textAlign: 'center', marginTop: '4px', fontWeight: '600' }}>
                   Veuillez renseigner l'adresse de livraison.

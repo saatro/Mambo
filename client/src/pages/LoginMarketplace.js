@@ -183,6 +183,13 @@ export default function LoginMarketplace() {
   return (
     <div className="login-container">
       <ToastContainer theme="dark" position="top-center" autoClose={3000} limit={1}/>
+       <header className="login-header">
+          <div className="login-logo-wrapper">
+            <img src={logoImg} alt="Mambo" className="login-brand-logo" />
+            <span className="login-brand-subtext">.......</span>
+          </div>
+          <p>Accédez à votre espace shopping</p>
+        </header>
       
       <button 
         onClick={() => navigate("/")} 
@@ -194,13 +201,7 @@ export default function LoginMarketplace() {
 
       <div className="login-card">
         {/* HEADER CONSERVÉ */}
-        <header className="login-header">
-          <div className="login-logo-wrapper">
-            <img src={logoImg} alt="Mambo" className="login-brand-logo" />
-            <span className="login-brand-subtext">PREMIUM</span>
-          </div>
-          <p>Accédez à votre espace shopping</p>
-        </header>
+       
 
         {/* 🔀 SÉLECTEUR D'ONGLETS SÉCURISÉ (Schéma vs Google) */}
         <div className="auth-tabs-marketplace" style={{ display: 'flex', gap: '8px', marginBottom: '20px', background: 'rgba(0, 0, 0, 0.2)', padding: '4px', borderRadius: '16px', border: '1px solid rgba(255, 255, 255, 0.08)' }}>

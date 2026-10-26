@@ -281,7 +281,7 @@ export default function LoginClient() {
                       onChange={(pat) => setPattern(pat)}
                       onComplete={(pat) => setPattern(pat)}
                       loading={loading}
-                      size={180}
+                      size={210}
                     />
                   </div>
 
@@ -291,6 +291,7 @@ export default function LoginClient() {
                       gap: "10px",
                       marginTop: "16px",
                       width: "100%",
+                      justifyContent: "center",
                     }}
                   >
                     <button
@@ -300,7 +301,7 @@ export default function LoginClient() {
                         setPattern([]);
                       }}
                       style={{
-                        padding: "12px",
+                        padding: "15px",
                         borderRadius: "14px",
                         border: "1px solid #334155",
                         background: "#0f172a",

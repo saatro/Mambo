@@ -64,7 +64,7 @@ export default function VendeurLogin() {
       setFetchedIndexData(indexData);
       setFetchedPhoneLocal(phoneLocal);
       setPhoneVerified(true);
-      toast.success("Numéro reconnu. Veuillez entrer votre schéma.");
+      
     } catch (error) {
       console.error("Verify Phone Error:", error);
       toast.error("Erreur lors de la vérification du numéro.");
@@ -103,7 +103,7 @@ export default function VendeurLogin() {
         }
       }
 
-      toast.success("Connexion réussie !");
+      
       setTimeout(() => {
         navigate("/vendeur-dashboard", { replace: true });
       }, 1000);
@@ -289,12 +289,12 @@ export default function VendeurLogin() {
                         onChange={(val) => setPattern(val)}
                         onComplete={(val) => setPattern(val)}
                         loading={loading}
-                        size={180}
+                        size={210}
                       />
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', gap: '10px', width: '100%', marginTop: '12px' }}>
+                  <div style={{ display: 'flex', gap: '10px', width: '100%', marginTop: '12px', justifyContent: 'center' }}>
                     <button
                       type="button"
                       onClick={() => {

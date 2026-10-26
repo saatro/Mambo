@@ -3,7 +3,7 @@ import { createUserWithEmailAndPassword } from "firebase/auth";
 import { auth, db } from "../firebase";
 import { doc, setDoc, serverTimestamp, collection, query, where, getDocs } from "firebase/firestore";
 import { useNavigate } from "react-router-dom";
-import { Camera, FileText, Loader2, Zap, ArrowLeft, Lock, ShoppingBag, CheckCircle, AlertCircle, Edit3 } from "lucide-react";
+import { Camera, FileText, Loader2, ArrowLeft, Lock, ShoppingBag, CheckCircle, AlertCircle, Edit3 } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import MamboLock from "../components/MamboLock";
 import { cleanPhone, generatePatternPassword } from "../mamboUtils";
@@ -313,13 +313,13 @@ export default function PageInscriptionCoursierPro() {
               <div
                 style={{
                   background: "rgba(16, 185, 129, 0.1)",
-                  border: "1px solid #10b981",
+                  border: "1px solid #4f0991",
                   borderRadius: "12px",
                   padding: "10px 14px",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
-                  color: "#10b981",
+                  color: "#4f0991",
                   fontSize: "13px",
                   fontWeight: "700",
                   marginBottom: "16px",
@@ -332,7 +332,7 @@ export default function PageInscriptionCoursierPro() {
                 <button
                   type="button"
                   onClick={() => setCniOcrFailed(true)}
-                  style={{ background: "transparent", border: "none", color: "#10b981", cursor: "pointer", display: "flex", alignItems: "center", gap: "4px", fontSize: "11px", fontWeight: "800" }}
+                  style={{ background: "transparent", border: "none", color: "#4f0991", cursor: "pointer", display: "flex", alignItems: "center", gap: "4px", fontSize: "11px", fontWeight: "800" }}
                 >
                   <Edit3 size={14} /> Modifier
                 </button>
@@ -341,14 +341,14 @@ export default function PageInscriptionCoursierPro() {
 
             {(cniOcrFailed || (!formData.nomComplet && previews.cni)) && (
               <div style={{ marginBottom: "16px" }}>
-                <div style={{ background: "rgba(245, 158, 11, 0.1)", border: "1px solid #f59e0b", borderRadius: "10px", padding: "8px 12px", display: "flex", alignItems: "center", gap: "8px", color: "#d97706", fontSize: "12px", marginBottom: "8px" }}>
+                <div style={{ background: "rgba(245, 158, 11, 0.1)", border: "1px solid #4f0991", borderRadius: "10px", padding: "8px 12px", display: "flex", alignItems: "center", gap: "8px", color: "#d97706", fontSize: "12px", marginBottom: "8px" }}>
                   <AlertCircle size={16} />
                   <span>Saisie manuelle du nom requise</span>
                 </div>
                 <input
                   className="pro-input"
                   type="text"
-                  placeholder="Nom et Prénoms (ex: KOUASSI JEAN)"
+                  placeholder="Nom et Prénoms (ex: MAMBO SERGES)"
                   value={formData.nomComplet}
                   onChange={(e) => setFormData({ ...formData, nomComplet: e.target.value.toUpperCase() })}
                   required
@@ -395,7 +395,7 @@ export default function PageInscriptionCoursierPro() {
                       {item.logo ? (
                         <img src={item.logo} alt={item.name} className="chip-logo" />
                       ) : (
-                        <ShoppingBag size={14} color="#64748b" />
+                        <ShoppingBag size={14} color="#4f0991" />
                       )}
                     </div>
                     <span style={{ flex: 1, textAlign: "left", lineHeight: "1.2" }}>{item.name}</span>
@@ -407,14 +407,14 @@ export default function PageInscriptionCoursierPro() {
 
           <section className="glass-card">
             <div className="card-header" style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              <Zap size={14} />
+              
               <span>
                 <Lock size={12} style={{ display: "inline", marginRight: "4px" }} />
                 SCHÉMA D'ACCÈS (3 points min)
               </span>
             </div>
             <div className="lock-wrap" style={{ touchAction: "none" }}>
-              <MamboLock onChange={setPattern} size={170} />
+              <MamboLock onChange={setPattern} size={200} />
             </div>
           </section>
 

@@ -9,12 +9,11 @@ import { uploadToCloudinary } from '../utils/cloudinary';
 import { signOut } from 'firebase/auth';
 import {
   Package, Plus, ShoppingBag, LogOut, Loader2, X,
-  ChevronRight, User, Search, Coins, MessageSquare, ExternalLink, ShieldAlert, CheckCircle2,
+  ChevronRight, User, Search, Coins, MessageSquare, ExternalLink, ShieldAlert,
   CreditCard
 } from 'lucide-react';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
-
 
 import CategorieDynamique, {
   getSubCategories,
@@ -100,6 +99,7 @@ const styles = {
     padding: '30px',
     textAlign: 'center',
     boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+    position: 'relative',
   },
   iconBox: {
     background: '#f0fdf4',
@@ -140,49 +140,53 @@ const styles = {
   },
 };
 
-// ── Modal d'assistance ────────────────────────────────────────────────────────
+// ── Modal d'assistance (AFFICHAGE UNIQUE & FERMETURE IMMÉDIATE) ───────────────
 function AssistantModal({ user }) {
   const [showModal, setShowModal] = useState(false);
-  const [isSaved, setIsSaved] = useState(false);
 
   useEffect(() => {
-    if (!user) return;
-    
-    if (user.contactSaved === true) {
-      setShowModal(false);
-      return;
-    }
+    if (!user?.id) return;
 
     const storageKey = `vendeur_assistant_validated_${user.id}`;
     const assistantDoneLocal = localStorage.getItem(storageKey) === 'true';
-    
-    if (!assistantDoneLocal) {
-      setShowModal(true);
-    } else {
+
+    // RÈGLE : Si déjà cliqué (local) OU déjà validé en base (contactSaved), la modale ne s'affiche PLUS JAMAIS
+    if (assistantDoneLocal || user.contactSaved === true) {
       setShowModal(false);
+    } else {
+      setShowModal(true);
     }
   }, [user]);
 
-  const handleOpenWhatsApp = async () => {
+  // Marque comme validé en local + BDD et ferme la modale
+  const markAsDoneAndClose = async () => {
+    if (!user?.id) return;
+
+    // 1. Enregistrement local instantané
+    const storageKey = `vendeur_assistant_validated_${user.id}`;
+    localStorage.setItem(storageKey, 'true');
+
+    // 2. Fermeture immédiate dans le DOM (AVANT toute redirection)
+    setShowModal(false);
+
+    // 3. Mise à jour Firestore asynchrone en tâche de fond
+    try {
+      await updateDoc(doc(db, 'users', user.id), {
+        contactSaved: true,
+        updatedAt: serverTimestamp()
+      });
+    } catch (err) {
+      console.warn("Erreur mise à jour Firestore contactSaved:", err);
+    }
+  };
+
+  const handleOpenWhatsApp = () => {
+    // 1. FERMER LA MODALE EN PREMIER (avant d'ouvrir WhatsApp)
+    markAsDoneAndClose();
+
+    // 2. Ouvrir WhatsApp
     const text = encodeURIComponent("Bonjour Mambo, je valide mon inscription vendeur et mon canal de notification.");
     window.open(`https://wa.me/225${ADMIN_PHONE}?text=${text}`, '_blank');
-    
-    setIsSaved(true);
-    if (user?.id) {
-      localStorage.setItem(`vendeur_assistant_validated_${user.id}`, 'true');
-      try {
-        await updateDoc(doc(db, 'users', user.id), {
-          contactSaved: true,
-          updatedAt: serverTimestamp()
-        });
-      } catch (err) {
-        console.warn("Erreur mise à jour contactSaved DB:", err);
-      }
-    }
-
-    setTimeout(() => {
-      setShowModal(false);
-    }, 1200);
   };
 
   if (!showModal) return null;
@@ -190,6 +194,23 @@ function AssistantModal({ user }) {
   return (
     <div style={styles.overlay}>
       <div style={styles.modal}>
+        {/* Croix pour fermer et ne plus jamais afficher */}
+        <button 
+          type="button" 
+          onClick={markAsDoneAndClose}
+          style={{ 
+            position: 'absolute', 
+            top: 15, 
+            right: 15, 
+            background: 'none', 
+            border: 'none', 
+            cursor: 'pointer', 
+            color: '#64748b' 
+          }}
+        >
+          <X size={22} />
+        </button>
+
         <div style={styles.iconBox}>
           <ShieldAlert size={40} color="#10b981" />
         </div>
@@ -201,17 +222,9 @@ function AssistantModal({ user }) {
         <button 
           type="button"
           onClick={handleOpenWhatsApp} 
-          style={{ ...styles.btn, background: isSaved ? '#10b981' : '#25d366' }}
+          style={{ ...styles.btn, background: '#25d366' }}
         >
-          {isSaved ? (
-            <>
-              <CheckCircle2 size={20} /> Redirection...
-            </>
-          ) : (
-            <>
-              <MessageSquare size={20} /> ENVOYER LE PREMIER MESSAGE
-            </>
-          )}
+          <MessageSquare size={20} /> ENVOYER LE PREMIER MESSAGE
         </button>
       </div>
     </div>
@@ -241,7 +254,7 @@ const FormField = ({ label, children }) => (
   </div>
 );
 
-// ── Dashboard Principal (enveloppé par GeniusPayProvider) ────────────────────
+// ── Dashboard Principal ──────────────────────────────────────────────────────
 export default function VendeurDashboard() {
   return <VendeurDashboardContent />;
 }
@@ -664,11 +677,11 @@ function VendorMessagingView({ user }) {
   );
 }
 
-// ── Modal de Rechargement (GeniusPay via Backend + Wave manuel en alternative) ──
+// ── Modal de Rechargement ──────────────────────────────────────────────────────
 function RechargeModal({ user, onClose }) {
   const [whatsappOpened, setWhatsappOpened] = useState(false);
   const [showWaveFallback, setShowWaveFallback] = useState(false);
-  const [isLoading, setIsLoading] = useState(false); // Remplacer isLoading du SDK
+  const [isLoading, setIsLoading] = useState(false);
 
   const API_BASE = process.env.REACT_APP_API_URL || "https://pwa-backend-psyy.onrender.com";
 
@@ -682,7 +695,6 @@ function RechargeModal({ user, onClose }) {
     try {
       const token = await auth.currentUser.getIdToken();
       
-      // Appel à TON serveur backend (comme pour le panier)
       const res = await fetch(`${API_BASE}/api/payment/geniuspay`, {
         method: "POST",
         headers: {
@@ -690,11 +702,11 @@ function RechargeModal({ user, onClose }) {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          amount: 500, // 500 F pour recharger 100 jetons
+          amount: 500,
           customerPhone: String(user.telephone || "").replace(/\s/g, ""),
           customerName: user.nomBoutique || user.nomComplet || "Vendeur",
           orderId: `RECHARGE_${user.id}_${Date.now()}`,
-          paymentType: "recharge_jetons", // Type spécifique pour les jetons
+          paymentType: "recharge_jetons",
           userId: user.id,
         }),
       });
@@ -755,7 +767,6 @@ function RechargeModal({ user, onClose }) {
       </div>
 
       <div style={{ padding: 20, maxWidth: 500, margin: '0 auto' }}>
-        {/* ── Option Principale : GeniusPay ── */}
         <div style={{ background: '#fff', borderRadius: 16, padding: 20, border: '2px solid #6d28d9', boxShadow: '0 4px 12px rgba(109,40,217,0.1)', marginBottom: 20 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
             <div style={{ width: 32, height: 32, borderRadius: '50%', background: '#6d28d9', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -790,7 +801,6 @@ function RechargeModal({ user, onClose }) {
           </button>
         </div>
 
-        {/* ── Alternative : Wave manuel ── */}
         <div style={{ textAlign: 'center', marginBottom: 16 }}>
           <button 
             onClick={() => setShowWaveFallback(!showWaveFallback)}
@@ -899,6 +909,7 @@ function RechargeModal({ user, onClose }) {
     </div>
   );
 }
+
 // ── Modal Produit ─────────────────────────────────────────────────────────────
 function ProductModal({ user, product, productCount, onClose, onRequireRecharge }) {
   const [type, setType]       = useState('boutique');

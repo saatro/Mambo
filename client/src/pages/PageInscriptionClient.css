@@ -184,30 +184,39 @@
 .cni-upload-box {
   background: #f8fafc;
   border: 2px dashed #cbd5e1;
-  border-radius: 20px;
-  height: 140px;
-  display: flex;
+  border-radius: 10px;
+  height: 200px;
+  padding: 13px;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: 0.3s;
+  margin: 8px 0 20px;
+}
+
+.cni-upload-box:hover {
+  background: #8e1df71b;
+  border: 2px dashed #cbd5e1;
+  border-radius: 10px;
+  height: 200px;
+  padding: 13px;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   overflow: hidden;
   transition: 0.3s;
-  margin: 10px 0 20px;
-}
-
-.cni-upload-box:hover {
-  border-color: #7210b9;
-  background: #f7f0fd;
+  margin: 8px 0 20px;
 }
 
 .cni-placeholder {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 21px;
+  padding: 13px;
   color: #64748b;
-  font-weight: 800;
-  font-size: 11px;
+  font-weight: 600;
+  font-size: 9px;
   text-transform: uppercase;
   letter-spacing: 1px;
 }

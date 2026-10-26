@@ -445,7 +445,7 @@ export default function PageInscriptionClient() {
                 <MamboLock
                   onChange={(val) => setPattern(val)}
                   loading={loading}
-                  size={180}
+                  size={210}
                 />
               </div>
             </div>

@@ -25,7 +25,7 @@ process.env.GENIUSPAY_API_SECRET = process.env.GENIUSPAY_API_SECRET || process.e
 const app = express();
 const PORT = process.env.PORT || 10000;
 
-// 🛡️ CONFIGURATION PROXY RENDER (POUR RATE LIMIT)[cite: 7]
+// 🛡️ CONFIGURATION PROXY RENDER (POUR RATE LIMIT)
 app.set("trust proxy", 1);
 
 // ==========================================
@@ -167,11 +167,6 @@ app.post("/api/extract-cni", verifyFirebaseToken, async (req, res) => {
 
 // ==========================================
 // 2.B. VOIE PRINCIPALE : PAIEMENT AUTOMATIQUE GENIUSPAY
-// Doc : https://pay.genius.ci/doc
-// Headers : X-API-Key (pk_...) + X-API-Secret (sk_...)
-// Base : https://pay.genius.ci/api/v1/merchant
-// Min : 200 XOF
-// paymentType: order | recharge_solde | commission
 // ==========================================
 app.post("/api/payment/geniuspay", verifyFirebaseToken, async (req, res) => {
   try {
@@ -194,15 +189,17 @@ app.post("/api/payment/geniuspay", verifyFirebaseToken, async (req, res) => {
       });
     }
 
-    const apiKey = process.env.GENIUSPAY_API_KEY;
-    const apiSecret = process.env.GENIUSPAY_API_SECRET;
+    const secretKey =
+      process.env.GENIUSPAY_API_SECRET ||
+      process.env.GENIUSPAY_SECRET_KEY;
+
     const apiUrl = (process.env.GENIUSPAY_API_URL || "https://pay.genius.ci/api/v1/merchant").replace(/\/$/, "");
 
-    if (!apiKey || !apiSecret) {
-      console.error("[GeniusPay] Clés manquantes (GENIUSPAY_API_KEY + GENIUSPAY_API_SECRET).");
+    if (!secretKey) {
+      console.error("[GeniusPay] Clé secrète absente des variables d'environnement.");
       return res.status(500).json({
         success: false,
-        error: "Clés API GeniusPay non configurées sur le serveur (GENIUSPAY_API_KEY + GENIUSPAY_API_SECRET).",
+        error: "Clé secrète GeniusPay non configurée sur le serveur (GENIUSPAY_API_SECRET).",
       });
     }
 
@@ -210,7 +207,6 @@ app.post("/api/payment/geniuspay", verifyFirebaseToken, async (req, res) => {
     const type = allowedTypes.includes(paymentType) ? paymentType : "order";
     const metaUserId = userId || req.user?.uid || null;
 
-    // Normaliser téléphone CI
     let phone = String(customerPhone).replace(/\s+/g, "").replace(/^\+/, "");
     if (phone.startsWith("225") && phone.length >= 12) {
       phone = "+" + phone;
@@ -243,8 +239,9 @@ app.post("/api/payment/geniuspay", verifyFirebaseToken, async (req, res) => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-API-Key": apiKey,
-        "X-API-Secret": apiSecret,
+        "X-API-Key": secretKey,
+        "X-API-Secret": secretKey,
+        "Authorization": `Bearer ${secretKey}`,
       },
       body: JSON.stringify(payload),
     });
@@ -301,7 +298,6 @@ app.post("/api/payment/geniuspay", verifyFirebaseToken, async (req, res) => {
   }
 });
 
-// GET webhook = health-check navigateur
 app.get("/api/webhook/geniuspay", (req, res) => {
   res.status(200).json({
     ok: true,
@@ -434,6 +430,18 @@ app.post("/api/webhook/geniuspay", async (req, res) => {
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
           });
 
+          // 🔔 Notification de confirmation de commande envoyée APRÈS paiement validé
+          const clientId = orderData.clientId || orderData.userId;
+          if (clientId) {
+            await sendInAppNotification({
+              userId: clientId,
+              title: "Commande enregistrée",
+              body: `Votre commande #${orderData.orderId || orderId} a bien été enregistrée et payée. Mambo vous informera de l'évolution de votre livraison.`,
+              type: "order_created",
+              orderId,
+            });
+          }
+
           const vendeurId = orderData?.vendeurId || orderData?.vendorId;
           if (vendeurId) {
             await sendInAppNotification({
@@ -463,7 +471,7 @@ app.listen(PORT, "0.0.0.0", () => {
 });
 
 // ==========================================
-// 3. INITIALISATION DE FIREBASE ADMIN (HYBRIDE & SÉCURISÉE)[cite: 7]
+// 3. INITIALISATION DE FIREBASE ADMIN
 // ==========================================
 const LEGACY_MERCHANT_NAME = process.env.LEGACY_MERCHANT_NAME || "LEGACY";
 const serviceAccountPath = path.resolve(process.cwd(), "serviceAccountKey.json");
@@ -603,7 +611,7 @@ function toLocalCiPhone(raw) {
 }
 
 // ==========================================
-// 5. VOIE ALTERNATIVE : TRAITEMENT & REÇUS WAVE (IA GEMINI)[cite: 7]
+// 5. VOIE ALTERNATIVE : TRAITEMENT & REÇUS WAVE (IA GEMINI)
 // ==========================================
 
 const PASS_FREE_PRICES = {
@@ -910,6 +918,17 @@ async function processClientOrderPaymentAtomique({ clientId, clientName, amount,
       });
     }
   });
+
+  // 🔔 Notification de confirmation de commande envoyée APRÈS paiement Wave validé
+  if (clientId && orderId) {
+    await sendInAppNotification({
+      userId: clientId,
+      title: "Commande enregistrée",
+      body: `Votre commande #${orderDetails?.orderId || orderId} a bien été enregistrée et payée. Mambo vous informera de l'évolution de votre livraison.`,
+      type: "order_created",
+      orderId,
+    });
+  }
 
   const vendeurId = orderDetails?.vendeurId || orderDetails?.vendorId;
   if (vendeurId) {
