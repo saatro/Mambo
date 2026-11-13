@@ -1,9 +1,9 @@
 /* eslint-disable no-unused-vars */
 import React, { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { Star, ShoppingCart, Store, Zap, AlertTriangle, ChevronRight } from "lucide-react";
+import { Star, ShoppingCart, Store, Zap, AlertTriangle, ChevronRight, PhoneCall } from "lucide-react";
 import { useCart } from "../Context/CartContext";
-import { auth } from "../firebase"; // <-- Import de l'authentification Firebase
+import { auth } from "../firebase";
 import { toast } from "react-toastify";
 import "./ProductGrid.css";
 
@@ -175,11 +175,9 @@ export default function ProductGrid({
     else toast.error("Produit introuvable");
   };
 
-  // --- VÉRIFICATION DE CONNEXION POUR L'AJOUT AU PANIER ---
   const handleQuickAdd = (e, product) => {
     e.stopPropagation();
 
-    // Si l'utilisateur n'est pas connecté, on le redirige vers la connexion marketplace
     if (!auth.currentUser) {
       toast.info("Veuillez vous connecter pour ajouter des articles au panier.");
       navigate("/login-marketplace");
@@ -199,11 +197,9 @@ export default function ProductGrid({
     );
   };
 
-  // --- VÉRIFICATION DE CONNEXION POUR L'ACHAT RAPIDE ---
   const handleQuickBuy = (e, product) => {
     e.stopPropagation();
 
-    // Si l'utilisateur n'est pas connecté, redirection obligatoire vers le login
     if (!auth.currentUser) {
       toast.info("Veuillez vous connecter pour passer commande.");
       navigate("/login-marketplace");
@@ -221,6 +217,10 @@ export default function ProductGrid({
   };
 
   const renderCard = (product) => {
+    const pType = normalizeType(product);
+    // Détection des catégories sans panier (Immobilier, Véhicules, Particulier)
+    const isDirectContactType = ["immobilier", "vehicule", "deal_particulier", "particulier"].includes(pType);
+
     const isOutOfStock =
       product.stock !== undefined && Number(product.stock) <= 0;
     const isPromo =
@@ -245,14 +245,14 @@ export default function ProductGrid({
     return (
       <article
         key={product.id}
-        className={`product-card ${isOutOfStock ? "out-of-stock" : ""}`}
+        className={`product-card ${isOutOfStock && !isDirectContactType ? "out-of-stock" : ""}`}
         onClick={() => handleProductClick(product)}
         role="button"
         tabIndex={0}
       >
         <div className="product-image-wrapper">
           {isPromo && <span className="promo-badge">-{discountPercent}%</span>}
-          {isOutOfStock && (
+          {isOutOfStock && !isDirectContactType && (
             <div className="stock-overlay">
               <AlertTriangle size={20} />
               <span>Rupture</span>
@@ -279,7 +279,7 @@ export default function ProductGrid({
           )}
           <h3 className="product-title">{product.nom || "Article sans nom"}</h3>
           <div className="product-meta-row">
-            {product.totalVentes > 0 && (
+            {product.totalVentes > 0 && !isDirectContactType && (
               <span className="sales-count">{product.totalVentes} vendus</span>
             )}
           </div>
@@ -291,7 +291,8 @@ export default function ProductGrid({
               </span>
               {product.unite &&
                 String(product.unite).trim() &&
-                String(product.unite).toLowerCase() !== "n/a" && (
+                String(product.unite).toLowerCase() !== "n/a" &&
+                !isDirectContactType && (
                   <span style={{ fontSize: 10, color: "#94a3b8", fontWeight: 600 }}>
                     / {product.unite}
                   </span>
@@ -303,25 +304,44 @@ export default function ProductGrid({
               </div>
             )}
           </div>
-          <div className="card-actions">
-            <button
-              type="button"
-              className="btn-cart"
-              onClick={(e) => handleQuickAdd(e, product)}
-              disabled={isOutOfStock}
-            >
-              <ShoppingCart size={16} />
-            </button>
-            <button
-              type="button"
-              className="btn-buy"
-              onClick={(e) => handleQuickBuy(e, product)}
-              disabled={isOutOfStock}
-            >
-              <Zap size={14} />
-              <span>Acheter</span>
-            </button>
-          </div>
+
+          {/* Actions adaptées : Redirection vers la fiche détaillée pour paiement 500F vs Panier/Achat classique */}
+          {isDirectContactType ? (
+            <div className="card-actions" style={{ gridTemplateColumns: "1fr" }}>
+              <button
+                type="button"
+                className="btn-buy"
+                style={{ background: "#7c3aed", width: "100%", justifyContent: "center" }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleProductClick(product);
+                }}
+              >
+                <PhoneCall size={14} />
+                <span>Obtenir le contact</span>
+              </button>
+            </div>
+          ) : (
+            <div className="card-actions">
+              <button
+                type="button"
+                className="btn-cart"
+                onClick={(e) => handleQuickAdd(e, product)}
+                disabled={isOutOfStock}
+              >
+                <ShoppingCart size={16} />
+              </button>
+              <button
+                type="button"
+                className="btn-buy"
+                onClick={(e) => handleQuickBuy(e, product)}
+                disabled={isOutOfStock}
+              >
+                <Zap size={14} />
+                <span>Acheter</span>
+              </button>
+            </div>
+          )}
         </div>
       </article>
     );

@@ -1,27 +1,22 @@
-/* eslint-disable no-unused-vars */
 // MarketplaceFull.jsx
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { collection, query, onSnapshot, getDoc, doc } from "firebase/firestore";
-import { auth, db } from "../firebase";
-import { onAuthStateChanged } from "firebase/auth";
+import { db } from "../firebase";
+import {  } from "firebase/auth";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   Search,
   Filter,
-  Menu,
+  
   X,
-  Home,
   ShoppingBag,
-  Settings,
-  LogIn,
-  LogOut,
-  UserCircle,
   ShoppingCart,
   ChevronRight,
 } from "lucide-react";
 import ProductGrid from "./ProductGrid";
+import SideNav from "../components/SideNav"; // ⚡ Importation du SideNav unifié
 import { useCart } from "../Context/CartContext";
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
@@ -42,8 +37,6 @@ const APP_CATEGORIES = [
   { id: "supermarket",      label: "Supermarché", emoji: "🛒", color: "#0ea5e9", route: "/supermarket" },
 ];
 
-const EXCLUDED_FROM_ALL = [];
-
 /** Normalisation distincte pour isoler resto et fastfood */
 function normalizeProductType(p) {
   const raw = (p?.type || p?.categorie || "").toLowerCase().trim();
@@ -57,7 +50,6 @@ function normalizeProductType(p) {
     return "supermarket";
   }
 
-  // Clé alignée sur APP_CATEGORIES id: "fast-food"
   if (
     raw.includes("fastfood") ||
     raw.includes("fast-food") ||
@@ -128,7 +120,7 @@ export default function MarketplaceFull() {
   const [activeCategoryId, setActiveCategoryId]  = useState("Tout");
   const [loading,           setLoading]           = useState(true);
   const [isSideNavOpen,     setIsSideNavOpen]     = useState(false);
-  const [currentUser,       setCurrentUser]       = useState(null);
+  
   const [isShrunk,          setIsShrunk]          = useState(false);
 
   const handleScroll = useCallback(() => {
@@ -137,7 +129,7 @@ export default function MarketplaceFull() {
   }, []);
 
   useEffect(() => {
-    const unsubAuth = onAuthStateChanged(auth, u => setCurrentUser(u));
+    
     const vendorCache = {};
 
     const unsub = onSnapshot(query(collection(db, "products")), async snap => {
@@ -189,7 +181,7 @@ export default function MarketplaceFull() {
       }
     });
 
-    return () => { unsub(); unsubAuth(); };
+    return () => { unsub(); };
   }, []);
 
   const catCounts = useMemo(() => {
@@ -253,38 +245,12 @@ export default function MarketplaceFull() {
     <div className="mf-root">
       <ToastContainer position="top-center" autoClose={1500} hideProgressBar/>
 
-      <div className={`side-nav-overlay ${isSideNavOpen ? "visible" : ""}`} onClick={() => setIsSideNavOpen(false)}/>
-      <div className={`side-nav ${isSideNavOpen ? "open" : ""}`}>
-        <div className="side-nav-profile-header">
-          <button className="close-nav-btn" onClick={() => setIsSideNavOpen(false)}><X size={24}/></button>
-          <div className="user-profile-summary">
-            {currentUser ? (
-              <>
-                <div className="user-avatar-main">
-                  {currentUser.photoURL ? <img src={currentUser.photoURL} alt=""/> : <UserCircle size={40}/>}
-                </div>
-                <div className="user-text">
-                  <p className="u-name">{currentUser.displayName || "Client Mambo"}</p>
-                  <p className="u-email">{currentUser.email}</p>
-                </div>
-              </>
-            ) : <p className="u-guest">Bienvenue sur Mambo</p>}
-          </div>
-        </div>
-        <div className="side-nav-links">
-          <button onClick={() => navigate("/")}><Home size={20}/> Accueil</button>
-          <button className="active"><ShoppingBag size={20}/> Le Marché</button>
-          <button onClick={() => navigate("/cart")}>
-            <ShoppingCart size={20}/> Mon Panier
-            {cart.length > 0 && <span className="mf-nav-badge">{cart.length}</span>}
-          </button>
-          {currentUser && <button onClick={() => navigate("/profil-client")}><Settings size={20}/> Mon Profil</button>}
-          {!currentUser
-            ? <button className="nav-auth-btn login" onClick={() => navigate("/login-marketplace")}><LogIn size={20}/> Connexion</button>
-            : <button className="nav-auth-btn logout" onClick={() => auth.signOut()}><LogOut size={20}/> Déconnexion</button>
-          }
-        </div>
-      </div>
+      {/* ⚡ Intégration propre du composant SideNav unifié */}
+      <SideNav
+        isOpen={isSideNavOpen}
+        onClose={() => setIsSideNavOpen(false)}
+        onOpen={() => setIsSideNavOpen(true)}
+      />
 
       <header className={`market-header-modern ${isShrunk ? "shrunk" : ""}`}>
         <div className="header-top-row">
@@ -295,11 +261,7 @@ export default function MarketplaceFull() {
             <span className="brand-market">MARKET</span>
           </div>
 
-          <button className="nav-icon-btn menu-trigger" onClick={() => setIsSideNavOpen(true)}>
-            {currentUser?.photoURL
-              ? <img src={currentUser.photoURL} className="avatar-small" alt=""/>
-              : <Menu size={22}/>}
-          </button>
+          
         </div>
 
         <div className="header-search-row">

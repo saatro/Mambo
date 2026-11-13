@@ -1,15 +1,20 @@
 /* eslint-disable no-unused-vars */
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
-import { doc, getDoc, collection, query, where, getDocs } from "firebase/firestore";
+import { doc, getDoc, collection, query, where, getDocs, updateDoc, serverTimestamp } from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth, db } from "../firebase";
 import {
-  MapPin, Search, Plus, ChevronLeft, Loader2, ShoppingBag, ArrowRight
+  MapPin, Search, Plus, ChevronLeft, Loader2, ShoppingBag, ArrowRight, PhoneCall, CreditCard
 } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import { useCart } from "../Context/CartContext";
 import "./StorePage.css";
+
+function normalizeType(p) {
+  const raw = (p?.type || p?.categorie || "").toLowerCase().trim();
+  return raw;
+}
 
 export default function StorePage() {
   const { vendorId, productId } = useParams();
@@ -28,6 +33,10 @@ export default function StorePage() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [activeImgIndex, setActiveImgIndex] = useState(0);
   const [currentUser, setCurrentUser] = useState(null);
+
+  // États pour le déblocage payant du contact (500 F)
+  const [showVendorPhone, setShowVendorPhone] = useState(false);
+  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
 
   const touchStartX = useRef(0);
   const touchEndX = useRef(0);
@@ -50,6 +59,7 @@ export default function StorePage() {
 
   useEffect(() => {
     setActiveImgIndex(0);
+    setShowVendorPhone(false);
   }, [heroProduct?.id]);
 
   useEffect(() => {
@@ -122,6 +132,58 @@ export default function StorePage() {
     toast.success(`${p.nom} ajouté au panier !`);
   };
 
+  // Logique payante 500 F pour obtenir le contact (Immobilier, Véhicules, Particulier) -> Redirection vers /upload-recu si solde insuffisant
+  const handleGetContact = async () => {
+    if (!currentUser) {
+      toast.info("Veuillez vous connecter pour obtenir le contact.");
+      navigate("/login-marketplace");
+      return;
+    }
+
+    setIsProcessingPayment(true);
+    try {
+      const clientRef = doc(db, "users", currentUser.uid);
+      const clientSnap = await getDoc(clientRef);
+
+      if (!clientSnap.exists()) {
+        toast.error("Profil client introuvable.");
+        setIsProcessingPayment(false);
+        return;
+      }
+
+      const clientData = clientSnap.data();
+      const currentSolde = Number(clientData.solde || clientData.jetons || 0);
+      const COST = 500;
+
+      if (currentSolde < COST) {
+        toast.error(`Solde insuffisant (${currentSolde} F). Redirection vers le rechargement...`);
+        setTimeout(() => navigate("/upload-recu"), 1500);
+        setIsProcessingPayment(false);
+        return;
+      }
+
+      const newSolde = currentSolde - COST;
+      await updateDoc(clientRef, {
+        solde: newSolde,
+        updatedAt: serverTimestamp(),
+      });
+
+      toast.success("Paiement de 500 F validé ! Numéro débloqué.");
+      setShowVendorPhone(true);
+    } catch (err) {
+      console.error("Erreur transaction solde :", err);
+      toast.error("Erreur lors du traitement. Réessayez.");
+    } finally {
+      setIsProcessingPayment(false);
+    }
+  };
+
+  const handleOpenVendorWhatsApp = () => {
+    const phoneToCall = vendor?.telephone || heroProduct?.telephone || "0778073456";
+    const msg = encodeURIComponent(`Bonjour, je suis intéressé(e) par votre annonce "${heroProduct?.nom}" vue sur Mambo.`);
+    window.open(`https://wa.me/225${phoneToCall}?text=${msg}`, "_blank");
+  };
+
   // Gestion du Swipe tactile sur l'image principale
   const handleTouchStart = (e) => {
     touchStartX.current = e.touches[0].clientX;
@@ -162,6 +224,9 @@ export default function StorePage() {
     .filter((p) => p.id !== heroProduct?.id)
     .filter((p) => (activeCategory === "Tous" || p.categorie === activeCategory) && (p.nom || "").toLowerCase().includes(searchTerm.toLowerCase()));
 
+  const heroType = normalizeType(heroProduct);
+  const isDirectContactHero = ["immobilier", "vehicule", "deal_particulier", "particulier"].includes(heroType);
+
   return (
     <div className="s-page-wrapper">
       <ToastContainer theme="dark" position="top-center" autoClose={1200} hideProgressBar />
@@ -169,7 +234,7 @@ export default function StorePage() {
       {/* --- HEADER --- */}
       <header
         className={`s-dynamic-header ${isScrolled ? "shrunk" : "large"} ${headerBg ? "has-bg" : ""}`}
-        style={headerBg && !isScrolled ? { backgroundImage: `linear-gradient(180deg, rgba(15,23,42,0.4) 0%, rgba(15,23,42,0.8) 100%), url(${headerBg})` } : undefined}
+        style={headerBg && !isScrolled ? { backgroundImage: `linear-gradient(90deg, rgba(15,13,42,0.4) 0%, rgba(15,13,42,0.8) 200%), url(${headerBg})` } : undefined}
       >
         <div className="s-header-content">
           <button type="button" className="s-icon-btn s-icon-btn--glass" onClick={() => navigate(-1)}>
@@ -188,10 +253,12 @@ export default function StorePage() {
             </div>
           </div>
 
-          <button type="button" className="s-icon-btn s-icon-btn--glass" onClick={() => navigate("/cart")}>
-            <ShoppingBag size={20} />
-            {cart && cart.length > 0 && <span className="s-badge-dot">{cart.length}</span>}
-          </button>
+          {!isDirectContactHero && (
+            <button type="button" className="s-icon-btn s-icon-btn--glass" onClick={() => navigate("/cart")}>
+              <ShoppingBag size={20} />
+              {cart && cart.length > 0 && <span className="s-badge-dot">{cart.length}</span>}
+            </button>
+          )}
         </div>
       </header>
 
@@ -217,8 +284,7 @@ export default function StorePage() {
                         {heroImages.length > 1 && (
                           <span className="s-slider-counter">{activeImgIndex + 1} / {heroImages.length}</span>
                         )}
-                        {/* Badge Unité sur l'image */}
-                        {heroProduct.unite && (
+                        {heroProduct.unite && !isDirectContactHero && (
                           <span className="s-unit-badge">/{heroProduct.unite}</span>
                         )}
                       </div>
@@ -255,12 +321,37 @@ export default function StorePage() {
 
                   <div className="s-hero-price-group">
                     <span className="s-hero-price">{Number(heroProduct.prix || 0).toLocaleString()} F</span>
-                    <span className="s-hero-unit">/ {heroProduct.unite || 'pièce'}</span>
+                    {!isDirectContactHero && <span className="s-hero-unit">/ {heroProduct.unite || 'pièce'}</span>}
                   </div>
 
-                  <button type="button" className="s-hero-btn" onClick={() => handleAddToCart(heroProduct)}>
-                    AJOUTER AU PANIER <Plus size={15} />
-                  </button>
+                  {/* Bouton adapté : Obtenir le contact (500 F) ou Ajouter au panier */}
+                  {isDirectContactHero ? (
+                    showVendorPhone ? (
+                      <button
+                        type="button"
+                        className="s-hero-btn"
+                        style={{ background: "#25D366" }}
+                        onClick={handleOpenVendorWhatsApp}
+                      >
+                        <PhoneCall size={16} /> Contacter : {vendor?.telephone || heroProduct?.telephone || "Disponible"}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="s-hero-btn"
+                        style={{ background: "#7c3aed" }}
+                        onClick={handleGetContact}
+                        disabled={isProcessingPayment}
+                      >
+                        {isProcessingPayment ? <Loader2 className="animate-spin" size={16} /> : <CreditCard size={16} />}
+                        OBTENIR LE CONTACT (500 F)
+                      </button>
+                    )
+                  ) : (
+                    <button type="button" className="s-hero-btn" onClick={() => handleAddToCart(heroProduct)}>
+                      AJOUTER AU PANIER <Plus size={15} />
+                    </button>
+                  )}
                 </div>
               </div>
             </section>
@@ -294,41 +385,48 @@ export default function StorePage() {
             </div>
 
             <div className="s-products-grid">
-              {filteredProducts.map((p) => (
-                <div key={p.id} className="s-item-card" onClick={() => navigate(`/store/${vendorId}/${p.id}`)}>
-                  <div className="s-item-img">
-                    <img src={p.images?.[0] || p.image || "https://placehold.co/200"} alt={p.nom} />
-                    {p.unite && (
-                      <span className="s-unit-badge">/{p.unite}</span>
-                    )}
-                  </div>
-                  <div className="s-item-info">
-                    <div className="s-item-header">
-                      <span className="s-item-cat">{p.categorie}</span>
+              {filteredProducts.map((p) => {
+                const itemType = normalizeType(p);
+                const isDirectItem = ["immobilier", "vehicule", "deal_particulier", "particulier"].includes(itemType);
+
+                return (
+                  <div key={p.id} className="s-item-card" onClick={() => navigate(`/store/${vendorId}/${p.id}`)}>
+                    <div className="s-item-img">
+                      <img src={p.images?.[0] || p.image || "https://placehold.co/200"} alt={p.nom} />
+                      {p.unite && !isDirectItem && (
+                        <span className="s-unit-badge">/{p.unite}</span>
+                      )}
                     </div>
-                    <h3>{p.nom}</h3>
-                    <div className="s-item-price-row">
-                      <div>
-                        <span className="s-price-current">{Number(p.prix || 0).toLocaleString()} F</span>
-                        <span className="s-item-unit">/ {p.unite || 'pièce'}</span>
+                    <div className="s-item-info">
+                      <div className="s-item-header">
+                        <span className="s-item-cat">{p.categorie}</span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); handleAddToCart(p); }}
-                        className="s-add-small"
-                      >
-                        <Plus size={15} />
-                      </button>
+                      <h3>{p.nom}</h3>
+                      <div className="s-item-price-row">
+                        <div>
+                          <span className="s-price-current">{Number(p.prix || 0).toLocaleString()} F</span>
+                          {!isDirectItem && <span className="s-item-unit">/ {p.unite || 'pièce'}</span>}
+                        </div>
+                        {!isDirectItem && (
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); handleAddToCart(p); }}
+                            className="s-add-small"
+                          >
+                            <Plus size={15} />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
       </main>
 
-      {cart && cart.length > 0 && (
+      {!isDirectContactHero && cart && cart.length > 0 && (
         <div className="s-cart-floating-card" onClick={() => navigate("/cart")}>
           <div className="s-cart-preview">
             <ShoppingBag size={20} />

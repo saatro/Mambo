@@ -9,6 +9,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import {
   AlertCircle, Bike,
+  Box,
   CheckCircle2,
   ExternalLink,
   FileCheck,
@@ -25,30 +26,23 @@ import "react-toastify/dist/ReactToastify.css";
 import "./AdminHome.css";
 import { db } from "../firebase";
 
-import ecoMapIcon from "../assets/ecoDriver.png";
-import livreurMapIcon from "../assets/marker-livreur.png";
-import suvMapIcon from "../assets/suvDriver.png";
-import taxiConfortMapIcon from "../assets/taxiConfortDriver.png";
-import taxiMapIcon from "../assets/taxiDriver.png";
-import taxiSuvMapIcon from "../assets/taxiSuvDriver.png";
 import AdminBottomMenu from "../components/AdminBottomMenu";
+import Map3D from "../components/Map3D/Map3D";
+import { getDriverMarkerIcon } from "../utils/driverIcons";
 
-// ── Icônes personnalisées Leaflet ─────────────────────────────────────────────
+// ── Icônes personnalisées Leaflet (pour vue 2D) ─────────────────────────────
+// Même règle d'icône que le livreur et le client (src/utils/driverIcons.js) ; seule la couleur du badge reste propre à l'admin.
 const getVehicleIcon = (livreur) => {
-  const type = (livreur?.typeVehicule || "").toLowerCase().trim();
+  const type = (livreur?.typeVehicule || livreur?.vehicleType || "").toLowerCase().trim();
   const mode = (livreur?.modeVtc || "").toLowerCase().trim();
   const isExterne = livreur?.role === "livreur-externe";
-  let iconSrc = taxiMapIcon, color = "#fbbf24";
+  const iconSrc = getDriverMarkerIcon(type, mode);
+  let color = "#fbbf24";
 
   if (type === "moto" || mode.includes("moto") || (isExterne && !type && !mode)) {
-    iconSrc = livreurMapIcon;
     color = isExterne ? "#10b981" : "#f97316";
   } else if (type === "vtc" || mode.includes("vtc") || mode.includes("saloni") || mode.includes("antara")) {
     color = isExterne ? "#059669" : "#6366f1";
-    iconSrc = mode.includes("suv") ? suvMapIcon : mode.includes("confort") ? taxiConfortMapIcon : ecoMapIcon;
-  } else if (type === "taxi") {
-    color = "#fbbf24";
-    iconSrc = mode.includes("suv") ? taxiSuvMapIcon : mode.includes("confort") ? taxiConfortMapIcon : taxiMapIcon;
   }
 
   return L.divIcon({
@@ -107,6 +101,10 @@ const canCoverCommission = (driver, amount) => {
   return solde >= commSolde || jetons >= commJetons;
 };
 
+// Un livreur dont le numéro WhatsApp n'est pas vérifié ne reçoit aucune offre automatique.
+const REQUIRE_VERIFIED_PHONE = true;
+const isPhoneOk = (d) => !REQUIRE_VERIFIED_PHONE || d?.phoneVerified === true;
+
 const isSuperCat = (c) => {
   const s = String(c || "").toLowerCase();
   return s === "supermarche" || s === "supermarket";
@@ -125,6 +123,7 @@ export default function AdminHome() {
   const [activePanel, setActivePanel] = useState("flux");
   const [selectedVendor, setSelectedVendor] = useState(null);
   const [verifyingUid, setVerifyingUid] = useState(null);
+  const [use3DMap, setUse3DMap] = useState(false);
 
   const processingRefs = useRef(new Set());
   const navigate = useNavigate();
@@ -180,7 +179,7 @@ export default function AdminHome() {
     return () => { unsubUsers(); unsubC(); unsubO(); unsubS(); };
   }, []);
 
-  // Vendeurs en attente de validation admin (anti dropshipping)
+  // Vendeurs en attente de validation admin
   const pendingVendors = useMemo(() =>
     vendeursRaw.filter(v =>
       v.pendingAdminReview === true ||
@@ -264,7 +263,7 @@ export default function AdminHome() {
           const matchAvail = d.isAvailable === true || d.status === "online";
           const isFunded = canCoverCommission(d, coursePrice);
 
-          return matchRole && matchVeh && matchAvail && isFunded && !rejected.includes(d.uid);
+          return matchRole && matchVeh && matchAvail && isFunded && isPhoneOk(d) && !rejected.includes(d.uid);
         });
 
         if (!candidates.length) {
@@ -308,7 +307,7 @@ export default function AdminHome() {
             (d.role === "livreur-externe" && !d.typeVehicule);
           const isFunded = canCoverCommission(d, orderPrice);
 
-          return matchRole && isMoto && d.isAvailable === true && isFunded && !rejected.includes(d.uid);
+          return matchRole && isMoto && d.isAvailable === true && isFunded && isPhoneOk(d) && !rejected.includes(d.uid);
         });
 
         if (!motos.length) {
@@ -387,7 +386,6 @@ export default function AdminHome() {
     } catch { toast.error("Erreur de modification"); }
   }, []);
 
-  /** Valider / refuser un vendeur (CNI + RCCM supermarché) */
   const handleVerifyVendor = useCallback(async (vendor, approve) => {
     if (!vendor?.uid) return;
     setVerifyingUid(vendor.uid);
@@ -438,6 +436,17 @@ export default function AdminHome() {
     ...supermarcheOrders,
   ];
 
+  // Carte 3D : id + iconUrl (même icône que le livreur) + rotation
+  const drivers3D = [
+    ...livreursOnline.map(l => ({
+      ...l,
+      id: l.uid,
+      iconUrl: getDriverMarkerIcon(l.typeVehicule || l.vehicleType, l.modeVtc),
+      rotation: 0,
+    })),
+    ...coursiersOnline.map(c => ({ ...c, id: c.uid })),
+  ];
+
   const allMapPoints = [
     ...livreursOnline.map(l => [l.lat, l.lng]),
     ...coursiersOnline.map(c => [c.lat, c.lng]),
@@ -448,50 +457,59 @@ export default function AdminHome() {
     <div className="relative flex flex-col h-screen overflow-hidden admin-page-clean">
       <ToastContainer position="top-center" theme="dark" hideProgressBar />
 
-      {/* ── CARTE LEAFLET ────────────────────────────────────────────────────── */}
+      {/* ── CARTE LEAFLET / MAP3D ────────────────────────────────────────────── */}
       <div className="absolute inset-0" style={{ zIndex: 0 }}>
-        <MapContainer center={[5.348, -4.03]} zoom={12} style={{ height: "100%", width: "100%" }} zoomControl={false}>
-          <TileLayer url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png" />
-          <MapAutoController points={allMapPoints} />
+        {use3DMap ? (
+          <Map3D
+            drivers={drivers3D}
+            userPos={[5.348, -4.03]}
+            pitch={45}
+            fitToDrivers={true}
+          />
+        ) : (
+          <MapContainer center={[5.348, -4.03]} zoom={12} style={{ height: "100%", width: "100%" }} zoomControl={false}>
+           <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+            <MapAutoController points={allMapPoints} />
 
-          {livreursOnline.map((l, index) => (
-            <Marker key={`l-${l.uid}-${index}`} position={[l.lat, l.lng]} icon={getVehicleIcon(l)}>
-              <Popup>
-                <div style={{ fontFamily: 'sans-serif', padding: '2px' }}>
-                  <h4 style={{ margin: '0 0 4px 0', fontSize: '13px', fontWeight: 'bold', color: '#1e293b' }}>{l.nomComplet || l.nom}</h4>
-                  <p style={{ margin: '0 0 2px 0', fontSize: '11px', color: '#f97316', fontWeight: '700' }}>🏍️ {l.typeVehicule || 'Livreur Moto'}</p>
-                  <p style={{ margin: '0', fontSize: '11px', color: '#64748b' }}>📞 {l.telephone || 'Aucun numéro'}</p>
-                </div>
-              </Popup>
-            </Marker>
-          ))}
+            {livreursOnline.map((l, index) => (
+              <Marker key={`l-${l.uid}-${index}`} position={[l.lat, l.lng]} icon={getVehicleIcon(l)}>
+                <Popup>
+                  <div style={{ fontFamily: 'sans-serif', padding: '2px' }}>
+                    <h4 style={{ margin: '0 0 4px 0', fontSize: '13px', fontWeight: 'bold', color: '#1e293b' }}>{l.nomComplet || l.nom}</h4>
+                    <p style={{ margin: '0 0 2px 0', fontSize: '11px', color: '#f97316', fontWeight: '700' }}>🏍️ {l.typeVehicule || 'Livreur Moto'}</p>
+                    <p style={{ margin: '0', fontSize: '11px', color: '#64748b' }}>📞 {l.telephone || 'Aucun numéro'}</p>
+                  </div>
+                </Popup>
+              </Marker>
+            ))}
 
-          {coursiersOnline.map((c, index) => (
-            <Marker key={`c-${c.uid}-${index}`} position={[c.lat, c.lng]} icon={coursiersIcon}>
-              <Popup>
-                <div style={{ fontFamily: 'sans-serif', padding: '2px' }}>
-                  <h4 style={{ margin: '0 0 4px 0', fontSize: '13px', fontWeight: 'bold', color: '#6366f1' }}>🛒 {c.nomComplet || 'Coursier connecté'}</h4>
-                  <p style={{ margin: '0 0 4px 0', fontSize: '11px', color: '#10b981', fontWeight: 'bold' }}>🟢 En Ligne / Prêt</p>
-                  <p style={{ margin: '0', fontSize: '11px', color: '#64748b' }}>📞 {c.telephone || 'Non renseigné'}</p>
-                </div>
-              </Popup>
-            </Marker>
-          ))}
+            {coursiersOnline.map((c, index) => (
+              <Marker key={`c-${c.uid}-${index}`} position={[c.lat, c.lng]} icon={coursiersIcon}>
+                <Popup>
+                  <div style={{ fontFamily: 'sans-serif', padding: '2px' }}>
+                    <h4 style={{ margin: '0 0 4px 0', fontSize: '13px', fontWeight: 'bold', color: '#6366f1' }}>🛒 {c.nomComplet || 'Coursier connecté'}</h4>
+                    <p style={{ margin: '0 0 4px 0', fontSize: '11px', color: '#10b981', fontWeight: 'bold' }}>🟢 En Ligne / Prêt</p>
+                    <p style={{ margin: '0', fontSize: '11px', color: '#64748b' }}>📞 {c.telephone || 'Non renseigné'}</p>
+                  </div>
+                </Popup>
+              </Marker>
+            ))}
 
-          {boutiquePoints.map((b, index) => (
-            <Marker key={`b-${b.id}-${index}`} position={[b.lat, b.lng]} icon={boutiqueIcon}>
-              <Popup>
-                <div style={{ fontFamily: 'sans-serif', padding: '2px' }}>
-                  <h4 style={{ margin: '0 0 2px 0', fontSize: '13px', fontWeight: 'bold', color: '#ec4899' }}>🏪 {b.nom}</h4>
-                  <p style={{ margin: '0', fontSize: '10px', color: '#94a3b8', fontWeight: 'bold' }}>CMD : #{b.orderId.slice(-6).toUpperCase()}</p>
-                </div>
-              </Popup>
-            </Marker>
-          ))}
-        </MapContainer>
+            {boutiquePoints.map((b, index) => (
+              <Marker key={`b-${b.id}-${index}`} position={[b.lat, b.lng]} icon={boutiqueIcon}>
+                <Popup>
+                  <div style={{ fontFamily: 'sans-serif', padding: '2px' }}>
+                    <h4 style={{ margin: '0 0 2px 0', fontSize: '13px', fontWeight: 'bold', color: '#ec4899' }}>🏪 {b.nom}</h4>
+                    <p style={{ margin: '0', fontSize: '10px', color: '#94a3b8', fontWeight: 'bold' }}>CMD : #{b.orderId.slice(-6).toUpperCase()}</p>
+                  </div>
+                </Popup>
+              </Marker>
+            ))}
+          </MapContainer>
+        )}
       </div>
 
-      {/* OVERLAY BADGES */}
+      {/* OVERLAY BADGES & COMMANDES */}
       <div style={{
         position: "fixed", top: 20, left: 16,
         zIndex: 9999, display: "flex", flexDirection: "column", gap: 8,
@@ -531,6 +549,20 @@ export default function AdminHome() {
           }}
         >
           <Zap size={14} />{autoAssignEnabled ? "Stop IA" : "Start IA"}
+        </button>
+
+        {/* ⚡ Bouton Bascule Vue 3D / 2D */}
+        <button
+          onClick={() => setUse3DMap(v => !v)}
+          style={{
+            display: "flex", alignItems: "center", gap: 8,
+            padding: "10px 16px", borderRadius: 16, border: "none", cursor: "pointer",
+            background: use3DMap ? "#6366f1" : "#1e293b", color: "white",
+            fontSize: 10, fontWeight: 900, textTransform: "uppercase", letterSpacing: 1,
+            boxShadow: "0 4px 15px rgba(99,102,241,0.3)",
+          }}
+        >
+          <Box size={14} />{use3DMap ? "Vue 2D Light" : "Vue 3D MapLibre"}
         </button>
 
         <button

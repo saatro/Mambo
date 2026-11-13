@@ -112,18 +112,6 @@ const formatRelative = (ts) => {
   return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "short" }) + " · " + formatTime(ts);
 };
 
-const dayLabel = (ts) => {
-  const d = toDate(ts);
-  if (!d) return "Aujourd'hui";
-  const today = new Date();
-  const yest = new Date();
-  yest.setDate(today.getDate() - 1);
-  const same = (a, b) => a.toDateString() === b.toDateString();
-  if (same(d, today)) return "Aujourd'hui";
-  if (same(d, yest)) return "Hier";
-  return d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
-};
-
 const getStepMeta = (msg) => {
   const t = (msg.text || "").toLowerCase();
   if (t.includes("livrée") || t.includes("livree"))
@@ -395,9 +383,14 @@ export default function ClientInbox({ currentOrder, orderId }) {
     if (!uid && !activeOrderId) setLoading(false);
   }, [uid, activeOrderId]);
 
+  // CORRECTION DE L'INCRÉMENTATION : Fusion stricte sans doublons par ID
   const messages = useMemo(() => {
     const map = new Map();
-    [...byReceiver, ...byOrder].forEach((m) => map.set(m.id, m));
+    [...byReceiver, ...byOrder].forEach((m) => {
+      if (m && m.id) {
+        map.set(m.id, m);
+      }
+    });
     return Array.from(map.values()).sort(
       (a, b) => (b.timestamp?.seconds || 0) - (a.timestamp?.seconds || 0)
     );
@@ -451,7 +444,6 @@ export default function ClientInbox({ currentOrder, orderId }) {
     const current = [];
     const pastMap = {};
 
-    // 1. Identifier TOUS les orderId dont au moins un message annonce "livrée"
     const orderIdsWithDeliveryMsg = new Set();
     filteredMessages.forEach((msg) => {
       const text = (msg.text || "").toLowerCase();
@@ -465,7 +457,6 @@ export default function ClientInbox({ currentOrder, orderId }) {
       }
     });
 
-    // 2. Ranger TOUS les messages de ces commandes dans pastMap (Historique)
     filteredMessages.forEach((msg) => {
       const msgOrderId = msg.orderId ? String(msg.orderId) : "GENERAL";
 
@@ -579,10 +570,8 @@ export default function ClientInbox({ currentOrder, orderId }) {
               </div>
             ) : (
               <>
-                {/* Messages d'une commande en cours */}
                 {currentOrderMessages.map(renderMessageCard)}
 
-                {/* HISTORIQUE DE TOUTES LES COMMANDES LIVRÉES/TERMINÉES */}
                 {Object.keys(pastOrdersMap).length > 0 && (
                   <div style={{ marginTop: 20, borderTop: "2px dashed #e2e8f0", paddingTop: 10 }}>
                     <div style={{ padding: "10px 16px", fontSize: 11, fontWeight: 800, textTransform: "uppercase", color: "#64748b" }}>
@@ -595,7 +584,6 @@ export default function ClientInbox({ currentOrder, orderId }) {
 
                       return (
                         <div key={ordId} style={{ margin: "8px 16px", border: "1px solid #e2e8f0", borderRadius: 12, overflow: "hidden", backgroundColor: "#fafafa" }}>
-                          {/* En-tête cliquable : affiche le titre et le nombre total de messages */}
                           <div
                             onClick={() => toggleExpandOrder(ordId)}
                             style={{ padding: 14, display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", backgroundColor: isExpanded ? "#f1f5f9" : "#ffffff" }}
@@ -619,7 +607,6 @@ export default function ClientInbox({ currentOrder, orderId }) {
                             </div>
                           </div>
 
-                          {/* Dépliage des 5 messages de la course */}
                           {isExpanded && (
                             <div style={{ borderTop: "1px solid #e2e8f0", backgroundColor: "#ffffff", padding: "8px 0" }}>
                               <div style={{ padding: "4px 16px", fontSize: 10, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase" }}>
@@ -647,7 +634,6 @@ export default function ClientInbox({ currentOrder, orderId }) {
         )}
       </div>
 
-      {/* MODAL DE DÉTAIL */}
       {selectedMessage && (
         <div style={styles.modalOverlay} onClick={() => setSelectedMessage(null)}>
           <div style={styles.drawerContainer} onClick={(e) => e.stopPropagation()}>

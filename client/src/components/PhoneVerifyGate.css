@@ -1,0 +1,396 @@
+/* src/components/PhoneVerifyGate.css — toutes les classes sont préfixées pvg- (CRA fusionne les CSS en global) */
+
+.pvg-overlay {
+  --pvg-ink: #0f172a;
+  --pvg-muted: #64748b;
+  --pvg-line: #e2e8f0;
+  --pvg-soft: #f1f5f9;
+  --pvg-green: #10b981;
+  --pvg-green-dark: #059669;
+  --pvg-wa: #25d366;
+  --pvg-danger: #dc2626;
+
+  position: fixed;
+  inset: 0;
+  z-index: 20000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(16px, env(safe-area-inset-top, 0px)) 16px max(16px, env(safe-area-inset-bottom, 0px));
+  background: rgba(15, 23, 42, 0.72);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  overflow-y: auto;
+  font-family: inherit;
+}
+
+.pvg-card {
+  position: relative;
+  width: 100%;
+  max-width: 400px;
+  margin: auto;
+  padding: 24px 20px 18px;
+  border-radius: 24px;
+  background: #fff;
+  color: var(--pvg-ink);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  text-align: center;
+  box-sizing: border-box;
+}
+
+.pvg-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 50%;
+  background: var(--pvg-soft);
+  color: var(--pvg-muted);
+  cursor: pointer;
+}
+
+.pvg-badge {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  margin: 0 auto 12px;
+  border-radius: 18px;
+  background: rgba(16, 185, 129, 0.12);
+  color: var(--pvg-green-dark);
+}
+
+.pvg-title {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+.pvg-lead {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--pvg-muted);
+}
+
+.pvg-lead strong {
+  color: var(--pvg-ink);
+  letter-spacing: 0.02em;
+}
+
+/* Étapes */
+.pvg-steps {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+}
+
+.pvg-steps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--pvg-soft);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pvg-muted);
+}
+
+.pvg-steps li span {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #cbd5e1;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.pvg-steps li.is-current {
+  background: rgba(16, 185, 129, 0.1);
+  color: var(--pvg-ink);
+}
+
+.pvg-steps li.is-current span,
+.pvg-steps li.is-done span {
+  background: var(--pvg-green);
+}
+
+.pvg-steps li.is-done {
+  color: var(--pvg-ink);
+}
+
+/* Boutons */
+.pvg-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 14px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  text-decoration: none;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: transform 0.12s ease, opacity 0.2s ease;
+}
+
+.pvg-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.pvg-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.pvg-btn--wa {
+  background: var(--pvg-wa);
+  color: #052e16;
+}
+
+.pvg-btn--primary {
+  background: var(--pvg-green);
+  color: #fff;
+}
+
+.pvg-link {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 4px 6px;
+  border: none;
+  background: none;
+  color: var(--pvg-green-dark);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.pvg-link:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Saisie manuelle du message */
+.pvg-manual {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: 11px;
+  color: var(--pvg-muted);
+}
+
+.pvg-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border: 1px dashed #94a3b8;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--pvg-ink);
+  cursor: pointer;
+}
+
+.pvg-copy code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+/* Étape 2 : saisie du code */
+.pvg-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pvg-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--pvg-muted);
+}
+
+.pvg-status.is-ok {
+  color: var(--pvg-green-dark);
+}
+
+.pvg-code {
+  width: 100%;
+  height: 56px;
+  border: 2px solid var(--pvg-line);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--pvg-ink);
+  font: inherit;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.4em;
+  text-align: center;
+  text-indent: 0.4em;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.pvg-code:focus {
+  border-color: var(--pvg-green);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+}
+
+.pvg-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pvg-row .pvg-link {
+  margin-top: 0;
+}
+
+.pvg-timer {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--pvg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pvg-error {
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #fef2f2;
+  color: var(--pvg-danger);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.pvg-logout {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+  padding: 4px 8px;
+  border: none;
+  background: none;
+  color: #94a3b8;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Pastille (comptes existants, période de grâce) */
+.pvg-pill {
+  position: fixed;
+  top: var(--pvg-pill-top, calc(env(safe-area-inset-top, 0px) + 132px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9000;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 14px;
+  border: none;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(245, 158, 11, 0.45);
+  cursor: pointer;
+}
+
+.pvg-spin {
+  animation: pvg-spin 0.9s linear infinite;
+}
+
+@keyframes pvg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pvg-spin {
+    animation-duration: 2.4s;
+  }
+  .pvg-btn {
+    transition: none;
+  }
+}
+
+/* Message d'information (ex : numéro corrigé) */
+.pvg-notice {
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(16, 185, 129, 0.12);
+  color: var(--pvg-green-dark);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+/* Étape "Corriger mon numéro" */
+.pvg-phone {
+  width: 100%;
+  height: 48px;
+  padding: 0 14px;
+  border: 2px solid var(--pvg-line);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--pvg-ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.pvg-phone:focus {
+  border-color: var(--pvg-green);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+}
+
+.pvg-lock {
+  display: flex;
+  justify-content: center;
+  padding: 10px;
+  border: 1px solid var(--pvg-line);
+  border-radius: 18px;
+  background: #fff;
+  touch-action: none;
+}

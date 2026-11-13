@@ -27,6 +27,32 @@ function normalizeCiPhone(raw) {
   return digits;
 }
 
+const LOCK_SIZE = 200;
+
+// Logo Google (réutilisé par l'onglet et par le bouton)
+function GoogleIcon({ size = 20 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.13 0-5.78-2.11-6.73-4.96H1.18v3.15C3.15 21.32 7.23 24 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.27 14.24c-.25-.72-.38-1.49-.38-2.24s.13-1.52.38-2.24V6.6H1.18C.43 8.12 0 9.81 0 12s.43 3.88 1.18 5.4l4.09-3.16z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.23 0 3.15 2.68 1.18 6.6l4.09 3.15c.95-2.85 3.6-4.96 6.73-4.96z"
+      />
+    </svg>
+  );
+}
+
 export default function LoginClient() {
   const navigate = useNavigate();
 
@@ -168,6 +194,17 @@ export default function LoginClient() {
     }
   };
 
+  const handleBack = () => {
+    // Page d'accueil s'il n'y a pas d'historique
+    if (window.history.length > 1) navigate(-1);
+    else navigate("/");
+  };
+
+  const handleResetPattern = () => {
+    setPhoneVerified(false);
+    setPattern([]);
+  };
+
   const handleGoogleLogin = async () => {
     setGoogleLoading(true);
     const provider = new GoogleAuthProvider();
@@ -183,37 +220,31 @@ export default function LoginClient() {
   };
 
   return (
-    <div className="premium-container">
+    <div className="lc-root">
       <ToastContainer theme="dark" position="top-center" limit={1} />
 
-      {/* HEADER VIOLET COLLÉ EN HAUT */}
-      <div className="premium-header">
-        <button
-  type="button"
-  className="back-btn"
-  onClick={() => {
-    if (window.history.length > 1) {
-      navigate(-1);
-    } else {
-      navigate("/"); // page d’accueil si pas d’historique
-    }
-  }}
->
-  <ArrowLeft size={20} />
-</button>
-        <h1>
-          ESPACE CLIENT <span>MAMBO</span>
-        </h1>
-        <p>Connexion Sécurisée</p>
-      </div>
+      {/* HEADER COMPACT COLLÉ EN HAUT */}
+      <header className="lc-header">
+        <button type="button" className="lc-back-btn" onClick={handleBack} aria-label="Retour">
+          <ArrowLeft size={20} />
+        </button>
+        <div className="lc-header-text">
+          <h1 className="lc-title">
+            ESPACE CLIENT <span>MAMBO</span>
+          </h1>
+          <p className="lc-subtitle">Connexion Sécurisée</p>
+        </div>
+      </header>
 
-      <div className="auth-wrapper">
-        <div className="auth-container">
+      <div className="lc-wrapper">
+        <div className="lc-card">
           {/* ONGLETS */}
-          <div className="auth-tabs">
+          <div className="lc-tabs" role="tablist">
             <button
               type="button"
-              className={`tab-btn ${loginMethod === "pattern" ? "active" : ""}`}
+              role="tab"
+              aria-selected={loginMethod === "pattern"}
+              className={`lc-tab ${loginMethod === "pattern" ? "is-active" : ""}`}
               onClick={() => setLoginMethod("pattern")}
             >
               <Shield size={16} />
@@ -221,27 +252,12 @@ export default function LoginClient() {
             </button>
             <button
               type="button"
-              className={`tab-btn ${loginMethod === "google" ? "active" : ""}`}
+              role="tab"
+              aria-selected={loginMethod === "google"}
+              className={`lc-tab ${loginMethod === "google" ? "is-active" : ""}`}
               onClick={() => setLoginMethod("google")}
             >
-              <svg width="16" height="16" viewBox="0 0 24 24">
-                <path
-                  fill="#4285F4"
-                  d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.13 0-5.78-2.11-6.73-4.96H1.18v3.15C3.15 21.32 7.23 24 12 24z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.27 14.24c-.25-.72-.38-1.49-.38-2.24s.13-1.52.38-2.24V6.6H1.18C.43 8.12 0 9.81 0 12s.43 3.88 1.18 5.4l4.09-3.16z"
-                />
-                <path
-                  fill="#EA4335"
-                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.23 0 3.15 2.68 1.18 6.6l4.09 3.15c.95-2.85 3.6-4.96 6.73-4.96z"
-                />
-              </svg>
+              <GoogleIcon size={16} />
               <span>Google</span>
             </button>
           </div>
@@ -250,11 +266,14 @@ export default function LoginClient() {
           {loginMethod === "pattern" && (
             <div>
               {!phoneVerified ? (
-                <form onSubmit={handleVerifyPhone} className="auth-form">
-                  <div className="input-field">
-                    <Phone size={18} className="icon" />
+                <form onSubmit={handleVerifyPhone} className="lc-form">
+                  <div className="lc-field">
+                    <Phone size={18} className="lc-field-icon" />
                     <input
+                      className="lc-input"
                       type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
                       placeholder="NUMÉRO WHATSAPP (Ex: 0707070707)"
                       value={telephone}
                       onChange={(e) => setTelephone(e.target.value)}
@@ -262,68 +281,42 @@ export default function LoginClient() {
                     />
                   </div>
 
-                  <button type="submit" className="login-btn" disabled={loading}>
-                    {loading ? (
-                      <Loader2 className="animate-spin" size={20} />
-                    ) : (
-                      "SUIVANT"
-                    )}
+                  <button type="submit" className="lc-btn" disabled={loading}>
+                    {loading ? <Loader2 className="lc-spin" size={20} /> : "SUIVANT"}
                   </button>
                 </form>
               ) : (
-                <div className="pattern-login-section">
-                  <div className="lock-title">
+                <div className="lc-pattern">
+                  <div className="lc-lock-title">
                     <Shield size={14} /> Schéma pour {telephone}
                   </div>
 
-                  <div className="lock-wrapper">
+                  <div className="lc-lock">
                     <MamboLock
                       onChange={(pat) => setPattern(pat)}
                       onComplete={(pat) => setPattern(pat)}
                       loading={loading}
-                      size={210}
+                      size={LOCK_SIZE}
                     />
                   </div>
 
-                  <div
-                    style={{
-                      display: "flex",
-                      gap: "10px",
-                      marginTop: "16px",
-                      width: "100%",
-                      justifyContent: "center",
-                    }}
-                  >
+                  <div className="lc-pattern-actions">
                     <button
                       type="button"
-                      onClick={() => {
-                        setPhoneVerified(false);
-                        setPattern([]);
-                      }}
-                      style={{
-                        padding: "15px",
-                        borderRadius: "14px",
-                        border: "1px solid #334155",
-                        background: "#0f172a",
-                        color: "#94a3b8",
-                        cursor: "pointer",
-                      }}
+                      className="lc-retry-btn"
+                      onClick={handleResetPattern}
+                      aria-label="Changer de numéro"
                     >
                       <RefreshCcw size={18} />
                     </button>
 
                     <button
                       type="button"
+                      className="lc-btn lc-btn--grow"
                       onClick={handlePatternLogin}
-                      className="login-btn"
-                      style={{ flex: 1 }}
                       disabled={loading || pattern.length < 3}
                     >
-                      {loading ? (
-                        <Loader2 className="animate-spin" size={20} />
-                      ) : (
-                        "VALIDER LE SCHÉMA"
-                      )}
+                      {loading ? <Loader2 className="lc-spin" size={20} /> : "VALIDER LE SCHÉMA"}
                     </button>
                   </div>
                 </div>
@@ -338,35 +331,13 @@ export default function LoginClient() {
                 type="button"
                 onClick={handleGoogleLogin}
                 disabled={googleLoading}
-                className="login-btn"
-                style={{
-                  background: "#ffffff",
-                  color: "#0f172a",
-                  border: "1.5px solid #cbd5e1",
-                }}
+                className="lc-btn lc-btn--google"
               >
                 {googleLoading ? (
-                  <Loader2 className="animate-spin" size={20} />
+                  <Loader2 className="lc-spin" size={20} />
                 ) : (
                   <>
-                    <svg width="20" height="20" viewBox="0 0 24 24">
-                      <path
-                        fill="#4285F4"
-                        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z"
-                      />
-                      <path
-                        fill="#34A853"
-                        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.13 0-5.78-2.11-6.73-4.96H1.18v3.15C3.15 21.32 7.23 24 12 24z"
-                      />
-                      <path
-                        fill="#FBBC05"
-                        d="M5.27 14.24c-.25-.72-.38-1.49-.38-2.24s.13-1.52.38-2.24V6.6H1.18C.43 8.12 0 9.81 0 12s.43 3.88 1.18 5.4l4.09-3.16z"
-                      />
-                      <path
-                        fill="#EA4335"
-                        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.23 0 3.15 2.68 1.18 6.6l4.09 3.15c.95-2.85 3.6-4.96 6.73-4.96z"
-                      />
-                    </svg>
+                    <GoogleIcon size={20} />
                     <span>Continuer avec Google</span>
                   </>
                 )}
@@ -375,25 +346,9 @@ export default function LoginClient() {
           )}
 
           {/* FOOTER */}
-          <footer className="auth-footer-links">
+          <footer className="lc-footer">
             <p>Nouveau sur Mambo ?</p>
-            <Link
-              to="/inscription-client"
-              style={{
-                display: "inline-block",
-                width: "100%",
-                padding: "12px",
-                background: "#0f172a",
-                color: "#a855f7",
-                fontWeight: "800",
-                fontSize: "13px",
-                textDecoration: "none",
-                borderRadius: "14px",
-                border: "1px solid #334155",
-                textAlign: "center",
-                boxSizing: "border-box",
-              }}
-            >
+            <Link to="/inscription-client" className="lc-signup-link">
               Créer un compte client
             </Link>
           </footer>

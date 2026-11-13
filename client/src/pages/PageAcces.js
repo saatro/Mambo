@@ -208,9 +208,9 @@ export default function PageAcces() {
     if (dragStartY.current !== null && currentDragY.current !== null) {
       const diff = dragStartY.current - currentDragY.current;
       // Seuil de déclenchement pour basculer d'un état à l'autre
-      if (diff > 70) {
+      if (diff > 80) {
         setIsPanelExpanded(true); // Ouvre le panneau
-      } else if (diff < -50) {
+      } else if (diff < -60) {
         setIsPanelExpanded(false); // Ferme le panneau
       }
     }
@@ -240,8 +240,8 @@ export default function PageAcces() {
     const onMouseUp = (upEvent) => {
       if (dragStartY.current !== null && currentDragY.current !== null) {
         const diff = dragStartY.current - upEvent.clientY;
-        if (diff > 50) setIsPanelExpanded(true);
-        else if (diff < -50) setIsPanelExpanded(false);
+        if (diff > 80) setIsPanelExpanded(true);
+        else if (diff < -60) setIsPanelExpanded(false);
       }
       dragStartY.current = null;
       currentDragY.current = null;
@@ -401,7 +401,7 @@ export default function PageAcces() {
         className={`bottom-retractable-panel ${isPanelExpanded ? "expanded" : "collapsed"} ${isDragging ? "is-dragging" : ""}`}
         style={{
           transform: isDragging 
-            ? `translateY(calc(${isPanelExpanded ? '33vh' : 'calc(100% - 55px)'} + ${dragOffset}px))` 
+            ? `translateY(calc(${isPanelExpanded ? '60vh' : 'calc(100% - 80px)'} + ${dragOffset}px))` 
             : undefined
         }}
       >

@@ -1,6 +1,7 @@
 import { collection, doc, onSnapshot, query, serverTimestamp, updateDoc, where, limit } from "firebase/firestore";
-import { CheckCircle, Clock, Layers, MapPin, PackageCheck, ShieldCheck, ShoppingBag, Bike, MessageSquare, CheckCircle2 } from "lucide-react";
-import { useEffect, useState, useRef } from "react";
+import { signOut } from "firebase/auth";
+import { CheckCircle, Clock, Layers, MapPin, PackageCheck, ShieldCheck, ShoppingBag, Bike, MessageSquare, CheckCircle2, Wallet, Info, LogOut } from "lucide-react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { auth, db } from "../firebase";
 import { openWhatsApp } from "../mamboUtils";
@@ -11,7 +12,8 @@ export default function EspaceCoursier() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [activeTab, setActiveTab] = useState("dispo");
+  const [activeTab, setActiveTab] = useState("commandes"); // 'commandes', 'gains', 'infos'
+  const [subTab, setSubTab] = useState("dispo"); // 'dispo', 'encours', 'historique'
   const [commandesDispo, setCommandesDispo] = useState([]);
   const [commandesEnCours, setCommandesEnCours] = useState([]);
   const [commandesHistorique, setCommandesHistorique] = useState([]);
@@ -61,7 +63,6 @@ export default function EspaceCoursier() {
         const data = snap.data();
         setUserData(data);
 
-        // Vérification combinée : Firestore + LocalStorage
         const storageKey = `coursier_assistance_saved_${currentUser.uid}`;
         const localSaved = localStorage.getItem(storageKey) === "true";
 
@@ -90,6 +91,15 @@ export default function EspaceCoursier() {
       }
     }
     setShowAssistanceModal(false);
+  };
+
+  const handleLogout = async () => {
+    try {
+      await signOut(auth);
+      navigate("/");
+    } catch (err) {
+      console.error("Erreur lors de la déconnexion :", err);
+    }
   };
 
   const filterUniqueOrders = (docsList) => {
@@ -165,7 +175,8 @@ export default function EspaceCoursier() {
         status: "en_preparation",
         dateAcceptationCoursier: serverTimestamp(),
       });
-      setActiveTab("encours");
+      setActiveTab("commandes");
+      setSubTab("encours");
     } catch (error) {
       console.error("Erreur lors de l'acceptation :", error);
       alert("Impossible d'accepter la commande pour le moment.");
@@ -225,57 +236,6 @@ export default function EspaceCoursier() {
         prefillSource: "coursier",
       },
     });
-  };
-
-  const handleNotifyCommission = async (order) => {
-    try {
-      if (order.status === "en_attente_commission" || order.commissionNotifiedAt) return;
-
-      await updateDoc(doc(db, "orders", order.id), {
-        status: "en_attente_commission",
-        commissionNotifiedAt: serverTimestamp(),
-        inAppMessage:
-          "📦 Vos achats sont prêts ! Le livreur est arrivé. Payez la commission (500 F) via le lien WhatsApp, puis envoyez le reçu à l'assistance.",
-        inAppMessageRead: false,
-        inAppMessageAt: serverTimestamp(),
-      });
-
-      const markCourse = async (snap) => {
-        if (snap.empty) return false;
-        const courseDoc = snap.docs[0];
-        await updateDoc(doc(db, "courses", courseDoc.id), {
-          commissionRequested: true,
-          commissionRequestedAt: serverTimestamp(),
-        });
-        return true;
-      };
-
-      const q1 = query(collection(db, "courses"), where("orderId", "==", order.id), limit(1));
-      const unsub1 = onSnapshot(q1, async (snapshot) => {
-        const ok = await markCourse(snapshot);
-        unsub1();
-        if (!ok) {
-          const q2 = query(collection(db, "courses"), where("linkedOrderId", "==", order.id), limit(1));
-          const unsub2 = onSnapshot(q2, async (snap2) => {
-            await markCourse(snap2);
-            unsub2();
-          });
-        }
-      });
-    } catch (e) {
-      console.warn("Impossible de mettre à jour le statut commission :", e.message);
-    }
-  };
-
-  const handleCourseCompleted = async (orderId) => {
-    try {
-      await updateDoc(doc(db, "orders", orderId), {
-        status: "livre",
-        closedAt: serverTimestamp(),
-      });
-    } catch (e) {
-      console.warn("Impossible de clôturer la commande :", e.message);
-    }
   };
 
   const getSupermarketName = (order) => {
@@ -356,7 +316,7 @@ export default function EspaceCoursier() {
           </div>
           {currentUser && (
             <div style={S.userInfo}>
-              <span style={S.userName}>{currentUser.displayName || "Coursier"}</span>
+              <span style={S.userName}>{currentUser.displayName || userData?.nomComplet || "Coursier"}</span>
             </div>
           )}
         </div>
@@ -397,38 +357,69 @@ export default function EspaceCoursier() {
         )}
       </header>
 
-      <nav style={S.tabsContainer}>
+      {/* --- MENU PRINCIPAL (Commandes, Gains, Infos Utiles, Déconnexion) --- */}
+      <nav style={S.mainMenuContainer}>
         <button
-          style={activeTab === "dispo" ? { ...S.tab, ...S.activeTab } : S.tab}
-          onClick={() => setActiveTab("dispo")}
+          style={activeTab === "commandes" ? { ...S.mainMenuBtn, ...S.activeMainMenuBtn } : S.mainMenuBtn}
+          onClick={() => setActiveTab("commandes")}
         >
-          <Clock size={16} style={{ marginRight: 6 }} />
-          Disponibles
-          <span style={activeTab === "dispo" ? S.badgeCountActive : S.badgeCount}>
-            {commandesDispo.length}
-          </span>
+          <Layers size={18} /> Commandes
         </button>
         <button
-          style={activeTab === "encours" ? { ...S.tab, ...S.activeTab } : S.tab}
-          onClick={() => setActiveTab("encours")}
+          style={activeTab === "gains" ? { ...S.mainMenuBtn, ...S.activeMainMenuBtn } : S.mainMenuBtn}
+          onClick={() => setActiveTab("gains")}
         >
-          <Layers size={16} style={{ marginRight: 6 }} />
-          En Cours
-          <span style={activeTab === "encours" ? S.badgeCountActive : S.badgeCount}>
-            {commandesEnCours.length}
-          </span>
+          <Wallet size={18} /> Gains
         </button>
         <button
-          style={activeTab === "historique" ? { ...S.tab, ...S.activeTab } : S.tab}
-          onClick={() => setActiveTab("historique")}
+          style={activeTab === "infos" ? { ...S.mainMenuBtn, ...S.activeMainMenuBtn } : S.mainMenuBtn}
+          onClick={() => setActiveTab("infos")}
         >
-          <CheckCircle size={16} style={{ marginRight: 6 }} />
-          Historique
-          <span style={activeTab === "historique" ? S.badgeCountActive : S.badgeCount}>
-            {commandesHistorique.length}
-          </span>
+          <Info size={18} /> Infos Utiles
+        </button>
+        <button
+          style={{ ...S.mainMenuBtn, color: "#ef4444" }}
+          onClick={handleLogout}
+        >
+          <LogOut size={18} /> Quitter
         </button>
       </nav>
+
+      {/* --- SOUS-MENU COMMANDES --- */}
+      {activeTab === "commandes" && (
+        <div style={S.tabsContainer}>
+          <button
+            style={subTab === "dispo" ? { ...S.tab, ...S.activeTab } : S.tab}
+            onClick={() => setSubTab("dispo")}
+          >
+            <Clock size={15} style={{ marginRight: 6 }} />
+            Disponibles
+            <span style={subTab === "dispo" ? S.badgeCountActive : S.badgeCount}>
+              {commandesDispo.length}
+            </span>
+          </button>
+          <button
+            style={subTab === "encours" ? { ...S.tab, ...S.activeTab } : S.tab}
+            onClick={() => setSubTab("encours")}
+          >
+            <Layers size={15} style={{ marginRight: 6 }} />
+            En Cours
+            <span style={subTab === "encours" ? S.badgeCountActive : S.badgeCount}>
+              {commandesEnCours.length}
+            </span>
+          </button>
+          <button
+            style={subTab === "historique" ? { ...S.tab, ...S.activeTab } : S.tab}
+            onClick={() => setSubTab("historique")}
+          >
+            <CheckCircle size={15} style={{ marginRight: 6 }} />
+            Historique
+            <span style={subTab === "historique" ? S.badgeCountActive : S.badgeCount}>
+              {commandesHistorique.length}
+            </span>
+          </button>
+        </div>
+      )}
 
       <main style={S.content}>
         {loading && (
@@ -438,7 +429,8 @@ export default function EspaceCoursier() {
           </div>
         )}
 
-        {!loading && activeTab === "dispo" && (
+        {/* --- SECTION COMMANDES --- */}
+        {!loading && activeTab === "commandes" && subTab === "dispo" && (
           <div style={S.scrollableSection}>
             {commandesDispo.length === 0 ? (
               <EmptyBlock
@@ -479,7 +471,7 @@ export default function EspaceCoursier() {
           </div>
         )}
 
-        {!loading && activeTab === "encours" && (
+        {!loading && activeTab === "commandes" && subTab === "encours" && (
           <div style={S.scrollableSection}>
             {commandesEnCours.length === 0 ? (
               <EmptyBlock
@@ -495,15 +487,13 @@ export default function EspaceCoursier() {
                   getSupermarketName={getSupermarketName}
                   renderItemsList={renderItemsList}
                   onBookCourse={() => handleBookCourseForOrder(order)}
-                  onNotifyCommission={() => handleNotifyCommission(order)}
-                  onCourseCompleted={handleCourseCompleted}
                 />
               ))
             )}
           </div>
         )}
 
-        {!loading && activeTab === "historique" && (
+        {!loading && activeTab === "commandes" && subTab === "historique" && (
           <div style={S.scrollableSection}>
             {commandesHistorique.length === 0 ? (
               <EmptyBlock
@@ -538,6 +528,43 @@ export default function EspaceCoursier() {
             )}
           </div>
         )}
+
+        {/* --- SECTION GAINS --- */}
+        {!loading && activeTab === "gains" && (
+          <div style={S.scrollableSection}>
+            <div style={S.card}>
+              <div style={{ textAlign: "center", padding: "20px 0" }}>
+                <Wallet size={48} color="#2563eb" style={{ marginBottom: "10px" }} />
+                <h3 style={{ fontSize: "16px", color: "#64748b", margin: 0 }}>Solde Actuel</h3>
+                <p style={{ fontSize: "32px", fontWeight: "800", color: "#0f172a", margin: "8px 0 0 0" }}>
+                  {(userData?.solde || 0).toLocaleString()} F CFA
+                </p>
+              </div>
+              <div style={{ borderTop: "1px solid #f1f5f9", paddingTop: "14px", marginTop: "10px" }}>
+                <p style={{ fontSize: "13px", color: "#475569", lineHeight: "1.5" }}>
+                  💡 Vos gains sont mis à jour automatiquement à chaque validation de commission ou de course finalisée sur la plateforme Mambo.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* --- SECTION INFOS UTILES --- */}
+        {!loading && activeTab === "infos" && (
+          <div style={S.scrollableSection}>
+            <div style={S.card}>
+              <h3 style={{ fontSize: "16px", fontWeight: "700", color: "#0f172a", marginBottom: "12px", display: "flex", alignItems: "center", gap: "8px" }}>
+                <Info size={20} color="#2563eb" /> Guide & Informations Coursier
+              </h3>
+              <ul style={{ paddingLeft: "20px", color: "#334155", fontSize: "14px", lineHeight: "1.6", display: "flex", flexDirection: "column", gap: "10px" }}>
+                <li><strong>Validation des commandes :</strong> Traitez uniquement les commandes validées par l'IA pour garantir les règlements.</li>
+                <li><strong>Réservation de livreur :</strong> Une fois les courses d'achats prêtes, assignez un livreur moto pour effectuer la livraison chez le client.</li>
+                <li><strong>Commission (500 F) :</strong> Le client règle la commission via WhatsApp à l'arrivée du livreur. La passation est validée après contrôle du reçu.</li>
+                <li><strong>Assistance :</strong> En cas de besoin, contactez l'assistance officielle Mambo via le bouton d'enregistrement du contact.</li>
+              </ul>
+            </div>
+          </div>
+        )}
       </main>
     </div>
   );
@@ -548,13 +575,62 @@ function EnCoursCard({
   getSupermarketName,
   renderItemsList,
   onBookCourse,
-  onNotifyCommission,
-  onCourseCompleted,
 }) {
   const [linkedCourseStatus, setLinkedCourseStatus] = useState(null);
   const [commissionRequestedState, setCommissionRequestedState] = useState(false);
   const hasClosedRef = useRef(false);
   const hasAutoNotifiedRef = useRef(false);
+
+  const handleNotifyCommission = useCallback(async () => {
+    try {
+      if (order.status === "en_attente_commission" || order.commissionNotifiedAt) return;
+
+      await updateDoc(doc(db, "orders", order.id), {
+        status: "en_attente_commission",
+        commissionNotifiedAt: serverTimestamp(),
+        inAppMessage:
+          "📦 Vos achats sont prêts ! Le livreur est arrivé. Payez la commission (500 F) via le lien WhatsApp, puis envoyez le reçu à l'assistance.",
+        inAppMessageRead: false,
+        inAppMessageAt: serverTimestamp(),
+      });
+
+      const markCourse = async (snap) => {
+        if (snap.empty) return false;
+        const courseDoc = snap.docs[0];
+        await updateDoc(doc(db, "courses", courseDoc.id), {
+          commissionRequested: true,
+          commissionRequestedAt: serverTimestamp(),
+        });
+        return true;
+      };
+
+      const q1 = query(collection(db, "courses"), where("orderId", "==", order.id), limit(1));
+      const unsub1 = onSnapshot(q1, async (snapshot) => {
+        const ok = await markCourse(snapshot);
+        unsub1();
+        if (!ok) {
+          const q2 = query(collection(db, "courses"), where("linkedOrderId", "==", order.id), limit(1));
+          const unsub2 = onSnapshot(q2, async (snap2) => {
+            await markCourse(snap2);
+            unsub2();
+          });
+        }
+      });
+    } catch (e) {
+      console.warn("Impossible de mettre à jour le statut commission :", e.message);
+    }
+  }, [order.id, order.status, order.commissionNotifiedAt]);
+
+  const handleCourseCompleted = useCallback(async (orderId) => {
+    try {
+      await updateDoc(doc(db, "orders", orderId), {
+        status: "livre",
+        closedAt: serverTimestamp(),
+      });
+    } catch (e) {
+      console.warn("Impossible de clôturer la commande :", e.message);
+    }
+  }, []);
 
   useEffect(() => {
     if (!order.courseRequested && !order.linkedCourseId) return;
@@ -577,12 +653,12 @@ function EnCoursCard({
 
       if (arrived && !alreadyNotified && !hasAutoNotifiedRef.current) {
         hasAutoNotifiedRef.current = true;
-        onNotifyCommission();
+        handleNotifyCommission();
       }
 
       if (currentCourse.status === "completed" && !hasClosedRef.current) {
         hasClosedRef.current = true;
-        onCourseCompleted(order.id);
+        handleCourseCompleted(order.id);
       }
     };
 
@@ -606,8 +682,7 @@ function EnCoursCard({
       unsub();
       if (unsub._fallback) unsub._fallback();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [order.id, order.courseRequested, order.linkedCourseId]);
+  }, [order.id, order.courseRequested, order.linkedCourseId, order.status, order.commissionNotifiedAt, handleNotifyCommission, handleCourseCompleted]);
 
   const livreurArrived = ARRIVED_STATUSES.includes(linkedCourseStatus);
   const commissionAlreadyNotified =
@@ -698,7 +773,7 @@ const S = {
     overflow: "hidden",
   },
   header: {
-    marginBottom: "16px",
+    marginBottom: "12px",
     backgroundColor: "#ffffff",
     padding: "16px",
     borderRadius: "16px",
@@ -753,6 +828,37 @@ const S = {
     fontSize: "12px",
     color: "#0369a1",
   },
+  mainMenuContainer: {
+    display: "flex",
+    gap: "6px",
+    marginBottom: "10px",
+    backgroundColor: "#ffffff",
+    padding: "6px",
+    borderRadius: "14px",
+    border: "1px solid #e2e8f0",
+    flexShrink: 0,
+  },
+  mainMenuBtn: {
+    flex: 1,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "6px",
+    padding: "8px 4px",
+    border: "none",
+    borderRadius: "10px",
+    backgroundColor: "transparent",
+    color: "#64748b",
+    fontWeight: "600",
+    fontSize: "12px",
+    cursor: "pointer",
+    transition: "all 0.2s ease",
+  },
+  activeMainMenuBtn: {
+    backgroundColor: "#eff6ff",
+    color: "#2563eb",
+    fontWeight: "700",
+  },
   tabsContainer: {
     display: "flex",
     gap: "6px",
@@ -773,14 +879,14 @@ const S = {
     backgroundColor: "transparent",
     color: "#64748b",
     fontWeight: "600",
-    fontSize: "13px",
+    fontSize: "12px",
     cursor: "pointer",
     transition: "all 0.2s ease",
   },
   activeTab: {
     backgroundColor: "#ffffff",
     color: "#0f172a",
-    boxShadow: "0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -1px rgba(0,0,0,0.03)",
+    boxShadow: "0 4px 6px -1px rgba(0,0,0,0.05)",
   },
   badgeCount: {
     marginLeft: "6px",
@@ -820,7 +926,7 @@ const S = {
     backgroundColor: "#ffffff",
     borderRadius: "16px",
     padding: "16px",
-    boxShadow: "0 4px 6px -1px rgba(0,0,0,0.02), 0 2px 4px -1px rgba(0,0,0,0.02)",
+    boxShadow: "0 4px 6px -1px rgba(0,0,0,0.02)",
     border: "1px solid #e2e8f0",
     flexShrink: 0,
   },

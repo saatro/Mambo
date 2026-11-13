@@ -11,7 +11,7 @@
     position: fixed;
     inset: 0;
     z-index: 9999;
-    background: rgba(255, 255, 255, 0.24);
+    background: rgba(255, 255, 255, 0.926);
     backdrop-filter: blur(3px);
     display: flex;
     align-items: center;
@@ -33,7 +33,7 @@
 /* ═══════════ CONTAINER ═══════════ */
 .welcome-modal-container {
     position: relative;
-    background: rgba(255, 255, 255, 0.274);
+    background: rgba(255, 255, 255, 0.518);
     border-radius: 32px;
     max-width: 500px;
     width: 100%;
@@ -152,7 +152,7 @@
 
 /* ═══════════ TITRE ═══════════ */
 .welcome-title {
-    font-size: 21px;
+    font-size: 17px;
     font-weight: 750;
     color: #0f172a;
     margin-bottom: 6px;
@@ -174,8 +174,8 @@
 .bonus-card {
     background: linear-gradient(135deg, #f97316 0%, #fbbf24 100%);
     border-radius: 21px;
-    padding: 21px;
-    margin-bottom: 21px;
+    padding: 13px;
+    margin-bottom: 13px;
     display: flex;
     align-items: center;
     gap: 13px;
@@ -199,8 +199,8 @@
 
 .bonus-icon {
     flex-shrink: 0;
-    width: 55px;
-    height: 55px;
+    width: 34px;
+    height: 34px;
     background: rgba(255, 255, 255, 0.2);
     border-radius: 50%;
     display: flex;
@@ -216,7 +216,7 @@
 }
 
 .bonus-label {
-    font-size: 12px;
+    font-size: 10px;
     font-weight: 600;
     color: rgba(255, 255, 255, 0.9);
     text-transform: uppercase;
@@ -225,7 +225,7 @@
 }
 
 .bonus-amount {
-    font-size: 36px;
+    font-size: 34px;
     font-weight: 900;
     color: white;
     line-height: 1;
@@ -234,7 +234,7 @@
 }
 
 .bonus-description {
-    font-size: 13px;
+    font-size: 11px;
     font-weight: 600;
     color: rgba(255, 255, 255, 0.85);
 }
@@ -264,22 +264,22 @@
 }
 
 .commission-header h3 {
-    font-size: 13px;
-    font-weight: 700;
+    font-size: 11px;
+    font-weight: 600;
     color: #ee8105;
     text-transform: uppercase;
     letter-spacing: 0.3px;
 }
 
 .commission-rate {
-    font-size: 17px;
+    font-size: 13px;
     font-weight: 600;
     color: #0f172a;
     margin-bottom: 4px;
 }
 
 .commission-desc {
-    font-size: 12px;
+    font-size: 10px;
     font-weight: 600;
     color: #c7c8c9;
 }
@@ -330,7 +330,7 @@
 /* ═══════════ BOUTON CTA ═══════════ */
 .welcome-cta-button {
     width: 100%;
-    padding: 18px 32px;
+    padding: 15px 21px;
     background: linear-gradient(135deg, #10b981 0%, #059669 100%);
     color: white;
     font-size: 16px;
@@ -385,8 +385,8 @@
     }
 
     .welcome-icon {
-        width: 55px;
-        height: 55px;
+        width: 34px;
+        height: 34px;
     }
 
     .bonus-card {
@@ -395,8 +395,8 @@
     }
 
     .bonus-icon {
-        width: 55px;
-        height: 55px;
+        width: 34px;
+        height: 34px;
     }
 
     .bonus-amount {
@@ -422,19 +422,19 @@
     }
 
     .welcome-title {
-        font-size: 24px;
+        font-size: 21px;
     }
 
     .welcome-subtitle {
-        font-size: 14px;
+        font-size: 13px;
     }
 
     .bonus-amount {
-        font-size: 28px;
+        font-size: 22px;
     }
 
     .benefit-item {
-        padding: 12px 14px;
+        padding: 12px 13px;
     }
 
     .benefit-item span {
@@ -442,7 +442,7 @@
     }
 
     .welcome-cta-button {
-        padding: 16px 28px;
+        padding: 13px 21px;
         font-size: 13px;
     }
 }

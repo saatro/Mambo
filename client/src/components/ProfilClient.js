@@ -1,12 +1,12 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { doc, getDoc, updateDoc } from "firebase/firestore";
+import { doc, getDoc, updateDoc, onSnapshot } from "firebase/firestore";
 import { updateProfile } from "firebase/auth";
 import { auth, db } from "../firebase";
 import { toast } from "react-toastify";
 import { 
   User, Mail, Phone, MapPin, Edit2, Save, X, 
-  ChevronLeft, Camera, ShieldCheck, Clock, Award
+  ChevronLeft, Camera, ShieldCheck, Clock, Award, Wallet, ArrowRight
 } from "lucide-react";
 import ClientFooter from "../components/ClientFooter";
 import "./ProfilClient.css";
@@ -17,6 +17,7 @@ export default function ProfilClient() {
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [clientSolde, setClientSolde] = useState(0);
 
   const [formData, setFormData] = useState({
     nomComplet: "",
@@ -24,6 +25,21 @@ export default function ProfilClient() {
     email: "",
     adresse: ""
   });
+
+  // Écoute en temps réel du solde client
+  useEffect(() => {
+    const user = auth.currentUser;
+    if (!user) return;
+
+    const unsubscribeSolde = onSnapshot(doc(db, "users", user.uid), (docSnap) => {
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        setClientSolde(Number(data.solde || data.jetons || 0));
+      }
+    });
+
+    return () => unsubscribeSolde();
+  }, []);
 
   useEffect(() => {
     const loadUserData = async () => {
@@ -155,6 +171,23 @@ export default function ProfilClient() {
               <span>Client Vérifié</span>
             </div>
           </div>
+        </div>
+
+        {/* BLOC SOLDE & RECHARGEMENT */}
+        <div className="profil-solde-card" onClick={() => navigate("/upload-recu")}>
+          <div className="solde-left">
+            <div className="solde-icon-box">
+              <Wallet size={20} />
+            </div>
+            <div>
+              <span className="solde-title">Mon Solde Disponible</span>
+              <div className="solde-amount">{clientSolde.toLocaleString()} F ⚡</div>
+            </div>
+          </div>
+          <button className="solde-recharge-action">
+            <span>Recharger</span>
+            <ArrowRight size={14} />
+          </button>
         </div>
 
         {/* STATISTIQUES */}

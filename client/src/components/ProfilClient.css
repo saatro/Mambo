@@ -165,6 +165,81 @@
   color: var(--primary);
 }
 
+/* BLOC SOLDE & RECHARGEMENT STYLISÉ */
+.profil-solde-card {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.1) 0%, rgba(5, 150, 105, 0.05) 100%);
+  border: 1.5px solid rgba(16, 185, 129, 0.3);
+  border-radius: 20px;
+  padding: 16px 20px;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  box-shadow: var(--shadow-sm);
+}
+
+.profil-solde-card:hover {
+  border-color: var(--primary);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.solde-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.solde-icon-box {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--primary);
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 10px rgba(16, 185, 129, 0.3);
+}
+
+.solde-title {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  display: block;
+}
+
+.solde-amount {
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--primary-hover);
+  margin-top: 2px;
+}
+
+.solde-recharge-action {
+  background: var(--primary);
+  border: none;
+  color: white;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.solde-recharge-action:hover {
+  background: var(--primary-hover);
+}
+
 /* STATISTIQUES */
 .stats-grid {
   display: grid;

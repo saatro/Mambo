@@ -35,7 +35,7 @@
     "lottie-ios": "^4.5.1",
     "lottie-react": "^2.4.1",
     "lucide-react": "^0.554.0",
-    "mapbox-gl": "^3.17.0",
+    "mapbox-gl": "^3.33.0",
     "maplibre-gl": "^5.24.0",
     "qrcode-terminal": "^0.12.0",
     "qrcode.react": "^4.2.0",
@@ -58,6 +58,7 @@
     "recharts": "^3.6.0",
     "socket.io-client": "^4.8.1",
     "swiper": "^12.1.0",
+    "tesseract.js": "^7.0.0",
     "web-vitals": "^2.1.4",
     "xlsx": "^0.18.5"
   },

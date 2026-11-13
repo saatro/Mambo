@@ -1,8 +1,10 @@
+// src/pages/LivreurInbox.jsx
 import React, { useState, useEffect, useRef } from 'react';
 import { db, auth } from '../firebase';
 import { collection, query, where, orderBy, onSnapshot, addDoc, serverTimestamp, updateDoc, doc } from 'firebase/firestore';
-import { FaPaperPlane, FaArrowLeft, FaInbox } from 'react-icons/fa';
+import { ArrowLeft, Inbox, Send } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import './LivreurInbox.css';
 
 export default function LivreurInbox() {
     const navigate = useNavigate();
@@ -67,7 +69,7 @@ export default function LivreurInbox() {
 
         try {
             await addDoc(collection(db, 'inAppMessages'), {
-                text: inputText,
+                text: inputText.trim(),
                 senderId: currentUser.uid,
                 senderName: currentUser.displayName || 'Livreur',
                 receiverId: 'support',
@@ -81,46 +83,49 @@ export default function LivreurInbox() {
     };
 
     return (
-        <div className="flex flex-col h-screen max-w-2xl mx-auto shadow-xl bg-gray-50">
-            {/* Header */}
-            <div className="flex items-center justify-between p-4 text-white bg-blue-600 shadow-md">
-                <button onClick={() => navigate(-1)} className="p-2 transition rounded-full hover:bg-blue-700">
-                    <FaArrowLeft size={18} />
+        <div className="livreur-inbox-root">
+            {/* Header harmonisé Mambo */}
+            <div className="livreur-inbox-header">
+                <button 
+                    onClick={() => navigate(-1)} 
+                    className="livreur-inbox-back-btn"
+                    type="button"
+                >
+                    <ArrowLeft size={18} /> Retour
                 </button>
-                <div className="flex items-center gap-2">
-                    <FaInbox size={20} />
-                    <h1 className="text-lg font-bold">Messagerie Livreur</h1>
+                <div className="livreur-inbox-title-group">
+                    <Inbox size={20} />
+                    <h2>Messagerie Support</h2>
                 </div>
-                <div className="w-8"></div>
+                <div style={{ width: '40px' }} /> {/* Espaceur pour centrer le titre */}
             </div>
 
             {/* Corps des messages */}
-            <div className="flex-1 p-4 space-y-3 overflow-y-auto">
+            <div className="livreur-inbox-messages-area">
                 {loading ? (
-                    <p className="py-10 text-center text-gray-500">Chargement de vos messages...</p>
+                    <div className="livreur-inbox-loading">
+                        <p>Chargement de vos messages...</p>
+                    </div>
                 ) : messages.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center h-full text-gray-400">
-                        <FaInbox size={48} className="mb-2 opacity-30" />
+                    <div className="livreur-inbox-empty">
+                        <Inbox size={48} />
                         <p>Aucun message pour le moment.</p>
+                        <span>Vos échanges avec le support Mambo apparaîtront ici.</span>
                     </div>
                 ) : (
                     messages.map((msg) => {
                         const isMe = msg.senderId === currentUser?.uid;
 
                         return (
-                            <div key={msg.id} className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}>
-                                <div className={`max-w-xs md:max-w-md p-3 rounded-2xl shadow-sm ${
-                                    isMe 
-                                        ? 'bg-blue-600 text-white rounded-br-none' 
-                                        : 'bg-white text-gray-800 border border-gray-200 rounded-bl-none'
-                                }`}>
+                            <div key={msg.id} className={`livreur-msg-row ${isMe ? 'sent' : 'received'}`}>
+                                <div className={`livreur-msg-bubble ${isMe ? 'sent' : 'received'}`}>
                                     {!isMe && (
-                                        <span className="text-[10px] font-bold block text-blue-600 mb-1">
+                                        <span className="livreur-msg-sender">
                                             {msg.senderName || 'Support / Admin'}
                                         </span>
                                     )}
-                                    <p className="text-sm">{msg.text}</p>
-                                    <span className={`text-[10px] block mt-1 text-right ${isMe ? 'text-blue-100' : 'text-gray-400'}`}>
+                                    <p>{msg.text}</p>
+                                    <span className="livreur-msg-time">
                                         {msg.createdAt?.toDate ? new Date(msg.createdAt.toDate()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'À l\'instant'}
                                     </span>
                                 </div>
@@ -132,19 +137,19 @@ export default function LivreurInbox() {
             </div>
 
             {/* Formulaire d'envoi */}
-            <form onSubmit={handleSendMessage} className="flex gap-2 p-3 bg-white border-t border-gray-200">
+            <form onSubmit={handleSendMessage} className="livreur-inbox-form">
                 <input
                     type="text"
                     value={inputText}
                     onChange={(e) => setInputText(e.target.value)}
-                    placeholder="Écrivez votre message..."
-                    className="flex-1 px-4 py-2.5 text-sm border border-gray-300 rounded-full focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    placeholder="Écrivez votre message au support..."
                 />
                 <button
                     type="submit"
-                    className="flex items-center justify-center text-white transition bg-blue-600 rounded-full shadow-md w-11 h-11 hover:bg-blue-700"
+                    className="livreur-send-btn"
+                    disabled={!inputText.trim()}
                 >
-                    <FaPaperPlane size={14} />
+                    <Send size={16} />
                 </button>
             </form>
         </div>

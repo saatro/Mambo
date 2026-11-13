@@ -1,0 +1,121 @@
+/* src/components/Map3D/Map3D.css */
+.map-3d-wrapper {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 5;
+}
+
+.map-3d-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  gap: 12px;
+  background: #0f172a6d;
+  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+.map-3d-spinner {
+  width: 36px;
+  height: 36px;
+  border: 3px solid #1e293b;
+  border-top-color: #f35416;
+  border-radius: 50%;
+  animation: map3dSpin 0.8s linear infinite;
+}
+@keyframes map3dSpin { to { transform: rotate(360deg); } }
+/* src/components/Map3D/Map3D.css */
+
+/* Bouton retour 2D */
+.map-3d-close-btn {
+  position: absolute;
+  top: 80px; /* Ajusté pour passer sous le header/badge de localisation */
+  left: 16px;
+  z-index: 2000; /* Assure qu'il est bien au-dessus de tout */
+  background: #ffffff;
+  color: #0f172a;
+  border: none;
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.map-3d-close-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+}
+
+
+
+/* Marqueur client 3D */
+.ml-client-marker {
+  position: relative;
+  width: 21px;
+  height: 21px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ml-client-dot {
+  width: 11px;
+  height: 11px;
+  background: #3b82f6;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.6);
+  z-index: 2;
+  position: relative;
+}
+.ml-client-pulse {
+  position: absolute;
+  width: 89px;
+  height: 89px;
+  background: rgba(59, 131, 246, 0.205);
+  border-radius: 50%;
+  animation: mlClientPulse 2s ease-out infinite;
+}
+@keyframes mlClientPulse {
+  0% { transform: scale(0.5); opacity: 1; }
+  100% { transform: scale(2); opacity: 0; }
+}
+
+/* Marqueur destination 3D */
+.ml-dest-marker {
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #ff6a2b 0%, #e11d48 100%);
+  border: 3px solid #fff;
+  box-shadow: 0 4px 14px rgba(225, 29, 71, 0.111);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Marqueur chauffeur 3D */
+.ml-driver-marker {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.95);
+  border-radius: 50%;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25);
+}
+.ml-driver-marker img {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}

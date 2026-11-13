@@ -6,34 +6,13 @@
 
 .tracking-container {
   position: relative !important;
-  width: 100vw !important;
+  width: 100% !important;
   height: 100vh !important;
+  height: 100dvh !important; /* mobile : exclut la barre d'adresse qui masque le bas de la carte */
   overflow: hidden !important;
   isolation: isolate !important;
   font-family: 'Inter', system-ui, sans-serif;
   background: #f1f5f9;
-}
-
-.tracking-container .leaflet-container {
-  position: relative !important;
-  isolation: isolate;
-  z-index: 0 !important;
-  width: 100% !important;
-  height: 100% !important;
-  background: #f8fafc !important;
-}
-
-.tracking-container .leaflet-map-pane     { z-index: 0 !important; }
-.tracking-container .leaflet-tile-pane    { z-index: 1 !important; }
-.tracking-container .leaflet-overlay-pane { z-index: 2 !important; }
-.tracking-container .leaflet-shadow-pane  { z-index: 3 !important; }
-.tracking-container .leaflet-marker-pane  { z-index: 4 !important; }
-.tracking-container .leaflet-tooltip-pane { z-index: 5 !important; }
-.tracking-container .leaflet-popup-pane   { z-index: 6 !important; }
-
-.tracking-container .leaflet-top,
-.tracking-container .leaflet-bottom {
-  z-index: 2 !important;
 }
 
 .tracking-map-layer {
@@ -51,6 +30,33 @@
 
 .tracking-ui-layer > * {
   pointer-events: auto !important;
+}
+
+/* Bouton « recentrer » : suit le haut du panneau (bottom piloté en JS) */
+.tracking-recenter-btn {
+  position: absolute !important;
+  right: 16px;
+  z-index: 600;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #4f46e5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.22);
+  cursor: pointer;
+}
+
+.tracking-recenter-btn:active {
+  transform: scale(0.92);
+}
+
+.custom-map-marker {
+  background: transparent !important;
+  border: none !important;
 }
 
 /* Hauteur pilotée en JS via style.height = panelHeight vh — pas de max-height fixe */
@@ -352,7 +358,7 @@
 
 .tracking-id-vehicle-photo {
   margin-top: 8px;
-  height: 52px;
+  height: 100%;
   border-radius: 10px;
   overflow: hidden;
   border: 1px solid #e2e8f0;

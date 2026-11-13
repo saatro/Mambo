@@ -95,7 +95,8 @@ export default function LoginLivreurSecteurs() {
       setFetchedIndexData(indexData);
       setFetchedPhoneLocal(phoneLocal);
       setPhoneVerified(true);
-      toast.success("Numéro reconnu. Veuillez entrer votre schéma.");
+      
+      
     } catch (error) {
       console.error("Verify Phone Error:", error);
       toast.error("Erreur lors de la vérification du numéro.");
@@ -135,7 +136,7 @@ export default function LoginLivreurSecteurs() {
       }
 
       const userRole = (fetchedIndexData.role || "").toLowerCase().trim();
-      toast.success("Connexion réussie !");
+      
       setTimeout(() => {
         if (userRole === "livreur") {
           navigate("/livreur-home", { replace: true });
@@ -252,7 +253,7 @@ export default function LoginLivreurSecteurs() {
         </div>
 
         {/* SYSTÈME D'ONGLETS DE SÉLECTION (Schéma vs Google) */}
-        <div className="auth-tabs" style={{ display: 'flex', gap: '8px', marginBottom: '20px', background: '#0f172a', padding: '4px', borderRadius: '16px', border: '1px solid #334155' }}>
+        <div className="auth-tabs" style={{ display: 'flex', gap: '8px', marginBottom: '20px', padding: '4px', borderRadius: '16px' }}>
           <button
             type="button"
             className={`tab-btn ${loginMethod === 'pattern' ? 'active' : ''}`}
@@ -266,15 +267,15 @@ export default function LoginLivreurSecteurs() {
               padding: '10px',
               borderRadius: '12px',
               border: 'none',
-              background: loginMethod === 'pattern' ? '#10b981' : 'transparent',
-              color: loginMethod === 'pattern' ? '#fff' : '#94a3b8',
+              background: loginMethod === 'pattern' ? '#ffffff' : 'transparent',
+              color: loginMethod === 'pattern' ? '#000000' : '#94a3b8',
               fontWeight: '700',
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               gap: '6px',
-              fontSize: '13px'
+              fontSize: '12px'
             }}
           >
             <Shield size={16} />
@@ -293,7 +294,7 @@ export default function LoginLivreurSecteurs() {
               borderRadius: '12px',
               border: 'none',
               background: loginMethod === 'google' ? '#10b981' : 'transparent',
-              color: loginMethod === 'google' ? '#fff' : '#94a3b8',
+              color: loginMethod === 'google' ? '#ffffff' : '#000000',
               fontWeight: '700',
               cursor: 'pointer',
               display: 'flex',
@@ -319,7 +320,7 @@ export default function LoginLivreurSecteurs() {
             {!phoneVerified ? (
               <form onSubmit={handleVerifyPhone} className="login-form" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
                 <div style={{ display: "flex", alignItems: "center", background: "#1e293b", border: "1px solid #334155", borderRadius: "12px", padding: "0 14px", height: "48px", boxSizing: "border-box", width: "100%" }}>
-                  <Phone size={18} style={{ color: "#94a3b8", marginRight: "10px", flexShrink: 0 }} />
+                  <Phone size={17} style={{ color: "#94a3b8", marginRight: "10px", flexShrink: 0 }} />
                   <input 
                     type="tel" 
                     placeholder="Numéro WhatsApp (Ex: 0700000000)" 
@@ -335,8 +336,9 @@ export default function LoginLivreurSecteurs() {
               </form>
             ) : (
               <div className="login-form" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-                <div className="login-pattern-box" style={{ background: "#1e293b", border: "1px solid #334155", borderRadius: "16px", padding: "16px", display: "flex", flexDirection: "column", alignItems: "center", gap: "10px" }}>
-                  <div className="pattern-title" style={{ color: "#94a3b8", fontSize: "11px", fontWeight: 800, display: "flex", alignItems: "center", gap: "6px" }}>
+                <div className="login-pattern-box" style={{ background: "#ffffff", alignItems: "center"
+                  , borderRadius: "16px", padding: "13px", display: "flex", flexDirection: "column", gap: "10px" }}>
+                  <div className="pattern-title" style={{ color: "#94a3b8", fontSize: "10px", fontWeight: 700, display: "flex", alignItems: "center", gap: "6px" }}>
                     <Lock size={14} /> TRACEZ VOTRE SCHÉMA
                   </div>
                   <div className="pattern-canvas-holder" style={{ display: "flex", justifyContent: "center", touchAction: "none" }}>
@@ -344,12 +346,12 @@ export default function LoginLivreurSecteurs() {
                       onChange={(val) => setPattern(val)}
                       onComplete={(val) => setPattern(val)}
                       loading={loading}
-                      size={180}
+                      size={200}
                     />
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', gap: '10px', width: '100%' }}>
+                <div style={{ display: 'flex', gap: '8px' }}>
                   <button
                     type="button"
                     onClick={() => {
@@ -357,8 +359,9 @@ export default function LoginLivreurSecteurs() {
                       setPattern([]);
                     }}
                     style={{
-                      padding: '12px',
-                      borderRadius: '12px',
+                      padding: '8px',
+                      
+                      borderRadius: '11px',
                       border: '1px solid #334155',
                       background: '#1e293b',
                       color: '#94a3b8',
@@ -372,10 +375,19 @@ export default function LoginLivreurSecteurs() {
                     type="button" 
                     onClick={handlePatternLogin} 
                     className="login-submit-btn" 
-                    style={{ flex: 1 }}
+                    style={{
+                      padding: '8px',
+                      fontSize: '10px',
+                      borderRadius: '11px',
+                      
+                      
+                      
+                      cursor: 'pointer'
+                    }}
+                    
                     disabled={loading || pattern.length < 3}
                   >
-                    {loading ? <Loader2 className="animate-spin" size={20} /> : <>VALIDER LE SCHÉMA <LogIn size={18} /></>}
+                    {loading ? <Loader2 className="animate-spin" size={17} /> : <>VALIDER LE SCHÉMA <LogIn size={16} /></>}
                   </button>
                 </div>
               </div>

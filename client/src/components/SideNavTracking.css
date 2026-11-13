@@ -1,0 +1,69 @@
+/* ==========================================================================
+   SIDENAV : bouton « Revenir au tracking » + liste des commandes en cours
+   Préfixe .snt- (SideNav Tracking)
+   ========================================================================== */
+@keyframes snt-bounce {
+  0%, 100% { transform: translateY(-15%); }
+  50%      { transform: none; }
+}
+
+.snt-option {
+  background: rgba(233, 195, 5, 0.14);
+  border: 1px solid rgba(233, 195, 5, 0.4);
+}
+
+.snt-icon {
+  color: #facc15;
+  animation: snt-bounce 1.2s ease-in-out infinite;
+}
+
+.snt-chevron {
+  margin-left: 6px;
+  color: #facc15;
+  transition: transform 0.2s ease;
+}
+
+.snt-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+/* Liste de choix quand il y a plusieurs commandes en cours */
+.snt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 0 6px 18px;
+  padding-left: 8px;
+  border-left: 2px solid rgba(233, 195, 5, 0.4);
+}
+
+.snt-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.snt-item:hover,
+.snt-item:active {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.snt-item-title {
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.snt-item-status {
+  font-size: 10px;
+  font-weight: 600;
+  color: #facc15;
+}

@@ -5,6 +5,7 @@ import { doc, setDoc, serverTimestamp, collection, query, where, getDocs } from 
 import { useNavigate } from "react-router-dom";
 import { Camera, FileText, Loader2, ArrowLeft, Lock, ShoppingBag, CheckCircle, AlertCircle, Edit3 } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
+import { createWorker } from 'tesseract.js';
 import MamboLock from "../components/MamboLock";
 import { cleanPhone, generatePatternPassword } from "../mamboUtils";
 import "react-toastify/dist/ReactToastify.css";
@@ -37,15 +38,69 @@ const SUPERMARCHES = [
 
 const CLOUDINARY_PRESET = "mambo_upload";
 const CLOUDINARY_CLOUD = "dh157ll3x";
-const BACKEND_API_URL = "https://pwa-backend-psyy.onrender.com";
 
-const fileToBase64 = (file) => {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.readAsDataURL(file);
-    reader.onload = () => resolve(reader.result.split(",")[1]);
-    reader.onerror = (error) => reject(error);
-  });
+// Extraction robuste par libellés et heuristique de secours pour CNI ivoirienne
+const extractNomPrenomFromCNI = (text) => {
+  if (!text) return "";
+  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+  
+  let nom = "";
+  let prenom = "";
+
+  for (let i = 0; i < lines.length; i++) {
+    const lineUpper = lines[i].toUpperCase();
+
+    if ((lineUpper.includes("NOM") && !lineUpper.includes("PRENOM") && !lineUpper.includes("PRÉNOM")) || lineUpper === "NOM") {
+      if (i + 1 < lines.length) {
+        const nextLine = lines[i + 1].replace(/[^A-ZÀ-ÿ\s'-]/g, "").trim();
+        if (nextLine.length > 1) nom = nextLine;
+      }
+    }
+
+    if (lineUpper.includes("PRENOM") || lineUpper.includes("PRÉNOM")) {
+      if (i + 1 < lines.length) {
+        const nextLine = lines[i + 1].replace(/[^A-ZÀ-ÿ\s'-]/g, "").trim();
+        if (nextLine.length > 1) prenom = nextLine;
+      }
+    }
+  }
+
+  // Fallback heuristique si les libellés exacts échouent
+  if (!nom || !prenom) {
+    const stopWords = [
+      "REPUBLIQUE", "COTE", "IVOIRE", "CARTE", "NATIONALE", "DIDENTITE", "IDENTITE",
+      "MINISTERE", "VALABLE", "EXPIRATION", "DELIVRANCE", "DELIVRE", "NE", "NEE",
+      "SEXE", "TAILLE", "PASSEPORT", "GIR", "NUMERO", "CODE", "TYPE", "COMMUNE",
+      "DOMICILE", "PROFESSION", "AUTORITE", "POLICE", "OFFICIEL", "SIGNATURE",
+      "IVOIRIENNE", "CIV", "MEMNI"
+    ];
+
+    const candidates = [];
+    for (const line of lines) {
+      const upper = line.toUpperCase();
+      if (/\d/.test(upper)) continue;
+      const cleanLine = upper.replace(/[^A-ZÀ-ÿ\s'-]/g, "").trim();
+      if (cleanLine.length < 3) continue;
+      if (stopWords.some(w => upper.includes(w))) continue;
+      candidates.push(cleanLine);
+    }
+
+    if (candidates.length >= 2) {
+      for (const cand of candidates) {
+        if (cand.split(" ").length === 1 && !nom) {
+          nom = cand;
+        } else if (cand.split(" ").length > 1 && !prenom) {
+          prenom = cand;
+        }
+      }
+      if (!nom && candidates[0]) nom = candidates[0];
+      if (!prenom && candidates[1]) prenom = candidates[1];
+    } else if (candidates.length === 1 && !nom) {
+      nom = candidates[0];
+    }
+  }
+
+  return [nom, prenom].filter(Boolean).join(" ").trim();
 };
 
 const uploadToCloudinary = async (file) => {
@@ -112,42 +167,29 @@ export default function PageInscriptionCoursierPro() {
     setPreviews(prev => ({ ...prev, [type]: URL.createObjectURL(file) }));
   };
 
-  const extractDataWithGemini = async (file) => {
+  const extractDataWithTesseract = async (file) => {
     try {
       setLoading(true);
       setCniOcrFailed(false);
-      setLoadingStep("Analyse de la CNI par le serveur Mambo...");
+      setLoadingStep("Analyse OCR locale par Tesseract.js...");
 
-      const base64Data = await fileToBase64(file);
+      const worker = await createWorker('fra');
+      const ret = await worker.recognize(file);
+      await worker.terminate();
 
-      const response = await fetch(`${BACKEND_API_URL}/api/extract-cni`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          imageBase64: base64Data,
-          mimeType: file.type || "image/jpeg",
-        }),
-      });
+      const rawText = ret.data.text || "";
+      const extractedName = extractNomPrenomFromCNI(rawText);
 
-      const data = await response.json();
-
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || "Erreur lors de l'analyse par Gemini.");
-      }
-
-      const extractedText = data.text;
-
-      if (extractedText && extractedText.length > 3) {
-        const cleanName = extractedText.replace(/^(NOM|PRENOMS|NOM ET PRENOMS)[\s:]*/gi, "").trim().toUpperCase();
-        setFormData(prev => ({ ...prev, nomComplet: cleanName }));
+      if (extractedName && extractedName.length > 3) {
+        setFormData(prev => ({ ...prev, nomComplet: extractedName }));
         setCniOcrFailed(false);
-        toast.success(`Nom extrait avec succès : ${cleanName}`);
+        toast.success(`Nom extrait avec succès : ${extractedName}`);
       } else {
         setCniOcrFailed(true);
         toast.warn("Échec d'extraction automatique. Veuillez saisir votre Nom & Prénoms ci-dessous.");
       }
     } catch (err) {
-      console.error("Erreur Gemini OCR:", err);
+      console.error("Erreur Tesseract OCR:", err);
       setCniOcrFailed(true);
       toast.info("Analyse automatique indisponible. Saisissez votre Nom & Prénoms manuellement.");
     } finally {
@@ -301,14 +343,14 @@ export default function PageInscriptionCoursierPro() {
                     if (file) {
                       setFiles((prev) => ({ ...prev, cni: file }));
                       setPreviews((prev) => ({ ...prev, cni: URL.createObjectURL(file) }));
-                      await extractDataWithGemini(file);
+                      await extractDataWithTesseract(file);
                     }
                   }}
                 />
               </div>
             </div>
 
-            {/* Notification & Champ de Saisie Manuelle du Nom */}
+            {/* Notification de succès d'extraction */}
             {formData.nomComplet && !cniOcrFailed && (
               <div
                 style={{
@@ -339,7 +381,8 @@ export default function PageInscriptionCoursierPro() {
               </div>
             )}
 
-            {(cniOcrFailed || (!formData.nomComplet && previews.cni)) && (
+            {/* Saisie manuelle affichée uniquement en cas d'échec ou si l'utilisateur clique sur Modifier */}
+            {cniOcrFailed && (
               <div style={{ marginBottom: "16px" }}>
                 <div style={{ background: "rgba(245, 158, 11, 0.1)", border: "1px solid #4f0991", borderRadius: "10px", padding: "8px 12px", display: "flex", alignItems: "center", gap: "8px", color: "#d97706", fontSize: "12px", marginBottom: "8px" }}>
                   <AlertCircle size={16} />
@@ -407,7 +450,6 @@ export default function PageInscriptionCoursierPro() {
 
           <section className="glass-card">
             <div className="card-header" style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              
               <span>
                 <Lock size={12} style={{ display: "inline", marginRight: "4px" }} />
                 SCHÉMA D'ACCÈS (3 points min)

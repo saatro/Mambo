@@ -5,7 +5,8 @@ import makeWASocket, {
   DisconnectReason,
   downloadMediaMessage,
   fetchLatestWaWebVersion,
-  useMultiFileAuthState,
+  initAuthCreds,
+  BufferJSON,
 } from "@whiskeysockets/baileys";
 import cors from "cors";
 import dotenv from "dotenv";
@@ -13,14 +14,11 @@ import express from "express";
 import rateLimit from "express-rate-limit";
 import admin from "firebase-admin";
 import fs from "fs";
+import crypto from "crypto";
 import path from "path";
 import pino from "pino";
 
 dotenv.config({ path: path.resolve(process.cwd(), ".env") });
-
-// Alias GeniusPay (pk_ + sk_)
-process.env.GENIUSPAY_API_KEY = process.env.GENIUSPAY_API_KEY || process.env.GENIUSPAY_PUBLIC_KEY;
-process.env.GENIUSPAY_API_SECRET = process.env.GENIUSPAY_API_SECRET || process.env.GENIUSPAY_SECRET_KEY;
 
 const app = express();
 const PORT = process.env.PORT || 10000;
@@ -29,7 +27,47 @@ const PORT = process.env.PORT || 10000;
 app.set("trust proxy", 1);
 
 // ==========================================
-// 2. CONFIGURATION DE LA SÉCURITÉ ET DES CORS
+// 2. INITIALISATION DE FIREBASE ADMIN (AVANT LE SERVEUR)
+// ==========================================
+const LEGACY_MERCHANT_NAME = process.env.LEGACY_MERCHANT_NAME || "LEGACY";
+const serviceAccountPath = path.resolve(process.cwd(), "serviceAccountKey.json");
+
+if (!admin.apps.length) {
+  if (fs.existsSync(serviceAccountPath)) {
+    const serviceAccount = JSON.parse(fs.readFileSync(serviceAccountPath, "utf8"));
+    admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount),
+    });
+    console.log("✅ Firebase Admin initialisé via serviceAccountKey.json local.");
+  } else {
+    const projectId = process.env.FIREBASE_PROJECT_ID;
+    const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
+    let rawPrivateKey = process.env.FIREBASE_PRIVATE_KEY;
+
+    if (rawPrivateKey) {
+      rawPrivateKey = rawPrivateKey.replace(/\\n/g, "\n");
+    }
+
+    if (!projectId || !clientEmail || !rawPrivateKey) {
+      console.error("❌ ERREUR CRITIQUE : Identifiants Firebase introuvables.");
+      process.exit(1);
+    }
+
+    admin.initializeApp({
+      credential: admin.credential.cert({
+        projectId,
+        clientEmail,
+        privateKey: rawPrivateKey,
+      }),
+    });
+    console.log("✅ Firebase Admin initialisé via les variables d'environnement.");
+  }
+}
+
+const db = admin.firestore();
+
+// ==========================================
+// 3. CONFIGURATION DE LA SÉCURITÉ ET DES CORS
 // ==========================================
 const ALLOWED_ORIGINS = (process.env.CORS_ALLOWED_ORIGINS || "")
   .split(",")
@@ -54,6 +92,7 @@ app.use(express.json({ limit: "12mb" }));
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 100,
+  skip: (req) => req.path === "/api/verify/status",
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -144,9 +183,7 @@ app.post("/api/extract-cni", verifyFirebaseToken, async (req, res) => {
             ],
           },
         ],
-        generationConfig: {
-          temperature: 0.0,
-        },
+        generationConfig: { temperature: 0.0 },
       }),
     });
 
@@ -166,300 +203,276 @@ app.post("/api/extract-cni", verifyFirebaseToken, async (req, res) => {
 });
 
 // ==========================================
-// 2.B. VOIE PRINCIPALE : PAIEMENT AUTOMATIQUE GENIUSPAY
+// 2.C. VÉRIFICATION DU NUMÉRO WHATSAPP (ROUTES APP)
 // ==========================================
-app.post("/api/payment/geniuspay", verifyFirebaseToken, async (req, res) => {
+const verifyStatusLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  keyGenerator: (req) => req.user?.uid || "anon",
+  validate: false,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, code: "RATE_LIMIT", error: "Trop de requêtes, patientez un instant." },
+});
+
+const verifyFail = (res, status, code, error, extra = {}) =>
+  res.status(status).json({ success: false, code, error, ...extra });
+
+// 1) L'app demande une référence à envoyer au bot.
+app.post("/api/verify/start", verifyFirebaseToken, async (req, res) => {
   try {
-    console.log("[GeniusPay] Requête reçue :", JSON.stringify(req.body));
+    const uid = req.user.uid;
+    const userSnap = await db.collection("users").doc(uid).get();
+    if (!userSnap.exists) return verifyFail(res, 404, "NO_USER", "Compte introuvable.");
 
-    const { amount, customerPhone, customerName, orderId, paymentType, userId } = req.body;
+    const u = userSnap.data();
+    if (u.phoneVerified === true) return res.status(200).json({ success: true, verified: true });
 
-    if (!amount || !customerPhone || !orderId) {
-      return res.status(400).json({
-        success: false,
-        error: "Champs requis manquants (montant, téléphone, orderId).",
-      });
+    const declaredLocal = toLocalCiPhone(u.telephone || u.phone || u.telephoneE164);
+    if (!declaredLocal || declaredLocal.length !== 10) {
+      return verifyFail(res, 400, "BAD_PHONE", "Le numéro enregistré sur ce compte est invalide. Contactez l'assistance.");
     }
 
-    const amountNum = Number(amount);
-    if (!Number.isFinite(amountNum) || amountNum < 200) {
-      return res.status(400).json({
-        success: false,
-        error: "Montant minimum GeniusPay : 200 XOF.",
-      });
-    }
+    const vRef = db.collection("wa_verifications").doc(uid);
+    const exSnap = await vRef.get();
+    const ex = exSnap.exists ? exSnap.data() : null;
+    const now = Date.now();
 
-    const secretKey =
-      process.env.GENIUSPAY_API_SECRET ||
-      process.env.GENIUSPAY_SECRET_KEY;
-
-    const apiUrl = (process.env.GENIUSPAY_API_URL || "https://pay.genius.ci/api/v1/merchant").replace(/\/$/, "");
-
-    if (!secretKey) {
-      console.error("[GeniusPay] Clé secrète absente des variables d'environnement.");
-      return res.status(500).json({
-        success: false,
-        error: "Clé secrète GeniusPay non configurée sur le serveur (GENIUSPAY_API_SECRET).",
-      });
-    }
-
-    const allowedTypes = ["order", "recharge_solde", "commission"];
-    const type = allowedTypes.includes(paymentType) ? paymentType : "order";
-    const metaUserId = userId || req.user?.uid || null;
-
-    let phone = String(customerPhone).replace(/\s+/g, "").replace(/^\+/, "");
-    if (phone.startsWith("225") && phone.length >= 12) {
-      phone = "+" + phone;
-    } else if (phone.length === 10 && phone.startsWith("0")) {
-      phone = "+225" + phone;
-    } else if (phone.length === 9) {
-      phone = "+2250" + phone;
-    } else if (!phone.startsWith("+")) {
-      phone = "+225" + phone;
-    }
-
-    const payload = {
-      amount: amountNum,
-      currency: "XOF",
-      description: `Mambo ${type} #${orderId}`,
-      customer: {
-        phone,
-        name: customerName || "Client Mambo",
-      },
-      metadata: {
-        order_id: String(orderId),
-        payment_type: type,
-        user_id: metaUserId,
-      },
-    };
-
-    console.log(`[GeniusPay] POST ${apiUrl}/payments`, JSON.stringify(payload));
-
-    const response = await fetch(`${apiUrl}/payments`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-API-Key": secretKey,
-        "X-API-Secret": secretKey,
-        "Authorization": `Bearer ${secretKey}`,
-      },
-      body: JSON.stringify(payload),
+    const buildPayload = (ref, expiresAtMs) => ({
+      success: true,
+      verified: false,
+      ref,
+      message: `MAMBO-${ref}`,
+      waNumber: WA_BOT_NUMBER,
+      waLink: `https://wa.me/${WA_BOT_NUMBER}?text=${encodeURIComponent(`MAMBO-${ref}`)}`,
+      expiresAt: expiresAtMs,
+      maskedPhone: maskPhone(declaredLocal),
     });
 
-    const rawText = await response.text();
-    console.log(`[GeniusPay] HTTP ${response.status} →`, rawText.substring(0, 500));
-
-    let data;
-    try {
-      data = JSON.parse(rawText);
-    } catch {
-      throw new Error(`Réponse GeniusPay non-JSON (HTTP ${response.status}) : ${rawText.substring(0, 200)}`);
+    if (ex && (ex.status === "pending" || ex.status === "code_sent") && (ex.refExpiresAtMs || 0) > now + 60 * 1000) {
+      return res.status(200).json(buildPayload(ex.ref, ex.refExpiresAtMs));
     }
 
-    if (!response.ok) {
-      const rawErr =
-        data?.message ||
-        data?.error ||
-        data?.errors?.[0]?.message ||
-        data?.errors?.[0] ||
-        `Erreur HTTP ${response.status} GeniusPay`;
-      const errMsg =
-        typeof rawErr === "string"
-          ? rawErr
-          : rawErr && typeof rawErr === "object"
-            ? rawErr.message || JSON.stringify(rawErr)
-            : String(rawErr);
-      throw new Error(errMsg);
+    let windowStart = ex?.startsWindowStartMs || now;
+    let count = ex?.startsCount || 0;
+    if (now - windowStart > 60 * 60 * 1000) {
+      windowStart = now;
+      count = 0;
+    }
+    if (count >= VERIFY_MAX_STARTS_PER_HOUR) {
+      return verifyFail(res, 429, "TOO_MANY_STARTS", "Trop de tentatives. Réessayez dans une heure.");
     }
 
-    const paymentUrl =
-      data?.data?.checkout_url ||
-      data?.data?.payment_url ||
-      data?.checkout_url ||
-      data?.payment_url ||
-      data?.link ||
-      data?.url;
-
-    if (!paymentUrl) {
-      throw new Error(`Aucune URL de paiement dans la réponse GeniusPay : ${rawText.substring(0, 300)}`);
+    let ref = generateVerifyRef();
+    for (let i = 0; i < 3; i++) {
+      const dup = await db.collection("wa_verifications").where("ref", "==", ref).limit(1).get();
+      if (dup.empty) break;
+      ref = generateVerifyRef();
     }
 
-    console.log("[GeniusPay] ✅ URL générée :", paymentUrl);
-    return res.status(200).json({ success: true, paymentUrl });
+    const refExpiresAtMs = now + VERIFY_REF_TTL_MS;
+    await vRef.set({
+      uid,
+      ref,
+      status: "pending",
+      refExpiresAtMs,
+      startsWindowStartMs: windowStart,
+      startsCount: count + 1,
+      changeWindowStartMs: ex?.changeWindowStartMs || null,
+      changeCount: ex?.changeCount || 0,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+
+    return res.status(200).json(buildPayload(ref, refExpiresAtMs));
   } catch (err) {
-    const msg =
-      typeof err?.message === "string"
-        ? err.message
-        : typeof err === "string"
-          ? err
-          : JSON.stringify(err);
-    console.error("❌ Erreur /api/payment/geniuspay :", msg);
-    return res.status(500).json({ success: false, error: msg });
+    console.error("❌ /api/verify/start :", err.message);
+    return verifyFail(res, 500, "SERVER", "Erreur serveur. Réessayez.");
   }
 });
 
-app.get("/api/webhook/geniuspay", (req, res) => {
-  res.status(200).json({
-    ok: true,
-    message: "Webhook GeniusPay actif. Utilisez POST pour les notifications de paiement.",
-  });
+// 2) L'app demande où en est la vérification (le bot a-t-il envoyé le code ?).
+app.get("/api/verify/status", verifyFirebaseToken, verifyStatusLimiter, async (req, res) => {
+  try {
+    const uid = req.user.uid;
+    const [userSnap, vSnap] = await Promise.all([
+      db.collection("users").doc(uid).get(),
+      db.collection("wa_verifications").doc(uid).get(),
+    ]);
+    const u = userSnap.exists ? userSnap.data() : {};
+    const v = vSnap.exists ? vSnap.data() : null;
+    return res.status(200).json({
+      success: true,
+      verified: u.phoneVerified === true,
+      status: v?.status || "none",
+      codeSent: v?.status === "code_sent",
+      expiresAt: v?.refExpiresAtMs || null,
+      codeExpiresAt: v?.codeExpiresAtMs || null,
+    });
+  } catch (err) {
+    console.error("❌ /api/verify/status :", err.message);
+    return verifyFail(res, 500, "SERVER", "Erreur serveur.");
+  }
 });
 
-app.post("/api/webhook/geniuspay", async (req, res) => {
+// 3) L'app envoie le code reçu sur WhatsApp.
+app.post("/api/verify/confirm", verifyFirebaseToken, async (req, res) => {
   try {
-    const event = req.body;
-    console.log("🔔 Webhook GeniusPay reçu :", JSON.stringify(event));
+    const uid = req.user.uid;
+    const code = String(req.body?.code || "").replace(/\D/g, "");
+    if (code.length !== 6) return verifyFail(res, 400, "BAD_FORMAT", "Le code comporte 6 chiffres.");
 
-    if (event?.status === "success" || event?.status === "completed" || event?.event === "payment.success") {
-      const meta = event?.metadata || event?.data?.metadata || {};
-      const orderId = meta.order_id || event?.order_id || event?.data?.metadata?.order_id;
-      const paymentType = meta.payment_type || event?.payment_type || "order";
-      const metaUserId = meta.user_id || event?.user_id || null;
-      const transactionId = event?.transaction_id || event?.id || event?.data?.id;
-      const paidAmount = Number(event?.amount || event?.data?.amount || 0);
+    const vRef = db.collection("wa_verifications").doc(uid);
+    const userRef = db.collection("users").doc(uid);
 
-      if (paymentType === "recharge_solde" && orderId) {
-        const rechargeRef = db.collection("recharges_solde").doc(orderId);
-        const rechargeSnap = await rechargeRef.get();
-        let userId = metaUserId;
-        let userName = "Utilisateur";
+    const result = await db.runTransaction(async (tx) => {
+      const vSnap = await tx.get(vRef);
+      if (!vSnap.exists) return { error: "NO_SESSION" };
+      const v = vSnap.data();
 
-        if (rechargeSnap.exists) {
-          const rd = rechargeSnap.data();
-          userId = userId || rd.userId;
-          userName = rd.userName || userName;
-          if (rd.status === "credite") {
-            return res.status(200).json({ received: true, duplicate: true });
-          }
-        }
+      if (v.status === "verified") return { ok: true };
+      if (v.status !== "code_sent") return { error: "NO_CODE" };
+      if (Date.now() > (v.codeExpiresAtMs || 0)) return { error: "EXPIRED" };
+      const attempts = v.codeAttempts || 0;
+      if (attempts >= VERIFY_MAX_ATTEMPTS) return { error: "LOCKED" };
 
-        if (userId && paidAmount > 0) {
-          const payRef = db.collection("paiements_verifies").doc(String(transactionId || `GP_${orderId}`));
-          const userRef = db.collection("users").doc(userId);
-
-          await db.runTransaction(async (tx) => {
-            const paySnap = await tx.get(payRef);
-            if (paySnap.exists) return;
-
-            tx.set(payRef, {
-              userId,
-              userName,
-              montant: paidAmount,
-              transactionId: transactionId || `GP_${orderId}`,
-              type: "recharge_solde",
-              creditField: "solde",
-              source: "geniuspay_api",
-              createdAt: admin.firestore.FieldValue.serverTimestamp(),
-            });
-            tx.update(userRef, {
-              solde: admin.firestore.FieldValue.increment(paidAmount),
-              updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-            });
-            tx.set(
-              rechargeRef,
-              {
-                userId,
-                userName,
-                montant: paidAmount,
-                status: "credite",
-                paymentMethod: "geniuspay_api",
-                paymentTransactionId: transactionId || `GP_${orderId}`,
-                creditedAt: admin.firestore.FieldValue.serverTimestamp(),
-                updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-              },
-              { merge: true }
-            );
-          });
-
-          await sendInAppNotification({
-            userId,
-            title: "💰 Solde rechargé",
-            body: `${paidAmount.toLocaleString()} F ont été crédités sur votre solde via GeniusPay.`,
-            type: "recharge_solde_ok",
-          });
-        }
-        return res.status(200).json({ received: true });
+      if (!safeEqualHex(hashVerifyCode(uid, code), v.codeHash)) {
+        tx.update(vRef, { codeAttempts: attempts + 1 });
+        return { error: "BAD_CODE", left: Math.max(0, VERIFY_MAX_ATTEMPTS - attempts - 1) };
       }
 
-      if (paymentType === "commission" && orderId) {
-        const orderRef = db.collection("orders").doc(orderId);
-        const orderSnap = await orderRef.get();
+      const idRef = db.collection("wa_identities").doc(v.waPhone);
+      const [idSnap, userSnap] = await Promise.all([tx.get(idRef), tx.get(userRef)]);
+      if (!userSnap.exists) return { error: "NO_USER" };
+      if (idSnap.exists && idSnap.data().uid !== uid) return { error: "PHONE_TAKEN" };
 
-        if (orderSnap.exists) {
-          await orderRef.update({
-            commissionPaid: true,
-            commissionPaymentStatus: "payment_validated",
-            commissionAmount: paidAmount,
-            commissionPaymentMethod: "geniuspay_api",
-            commissionTransactionId: transactionId || `GP_COM_${Date.now()}`,
-            commissionPaidAt: admin.firestore.FieldValue.serverTimestamp(),
-            paymentMethod: "geniuspay_commission",
-            inAppMessage: `✅ Commission de ${paidAmount.toLocaleString()} F validée via GeniusPay !`,
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-          });
+      const u = userSnap.data();
+      const declaredLocal = toLocalCiPhone(u.telephone || u.phone || u.telephoneE164);
+      if (declaredLocal !== v.waPhone) return { error: "PHONE_CHANGED" };
 
-          const orderData = orderSnap.data();
-          const coursierId = orderData?.coursierId || orderData?.assignedCoursierId;
-          if (coursierId) {
-            await sendInAppNotification({
-              userId: coursierId,
-              title: "💰 Commission reçue",
-              body: `Commission de ${paidAmount.toLocaleString()} F validée pour la commande #${orderData.orderId || orderId}.`,
-              type: "commission_paid",
-              orderId,
-            });
-          }
-        }
-        return res.status(200).json({ received: true });
-      }
+      const ts = admin.firestore.FieldValue.serverTimestamp();
+      tx.set(idRef, { uid, waPhone: v.waPhone, waLid: v.waLid || null, verifiedAt: ts });
+      tx.update(userRef, {
+        phoneVerified: true,
+        phoneVerifiedAt: ts,
+        waPhone: v.waPhone,
+        ...(v.waLid ? { whatsappLid: v.waLid } : {}),
+        updatedAt: ts,
+      });
+      tx.update(vRef, {
+        status: "verified",
+        verifiedAt: ts,
+        codeHash: admin.firestore.FieldValue.delete(),
+      });
+      return { ok: true };
+    });
 
-      if (orderId) {
-        const orderRef = db.collection("orders").doc(orderId);
-        const orderSnap = await orderRef.get();
+    if (result.ok) return res.status(200).json({ success: true, verified: true });
 
-        if (orderSnap.exists) {
-          const orderData = orderSnap.data();
+    const MESSAGES = {
+      NO_SESSION: [400, "Aucune vérification en cours. Relancez-la."],
+      NO_CODE: [409, "Le bot n'a pas encore envoyé de code. Envoyez le message WhatsApp puis patientez quelques secondes."],
+      EXPIRED: [410, "Ce code a expiré. Relancez la vérification."],
+      LOCKED: [423, "Trop d'essais. Relancez la vérification pour obtenir un nouveau code."],
+      BAD_CODE: [400, "Code incorrect."],
+      NO_USER: [404, "Compte introuvable."],
+      PHONE_TAKEN: [409, "Ce numéro est déjà vérifié sur un autre compte."],
+      PHONE_CHANGED: [409, "Le numéro du compte a changé. Relancez la vérification."],
+    };
+    const [status, message] = MESSAGES[result.error] || [400, "Vérification impossible."];
+    return verifyFail(res, status, result.error, message, result.left != null ? { attemptsLeft: result.left } : {});
+  } catch (err) {
+    console.error("❌ /api/verify/confirm :", err.message);
+    return verifyFail(res, 500, "SERVER", "Erreur serveur. Réessayez.");
+  }
+});
 
-          await orderRef.update({
-            status: "paye_api_valide",
-            paymentStatus: "payment_validated",
-            paymentMethod: "geniuspay_api",
-            paymentValidatedAt: admin.firestore.FieldValue.serverTimestamp(),
-            paymentTransactionId: transactionId || `GP_${Date.now()}`,
-            inAppMessage: `✅ Paiement de ${paidAmount.toLocaleString()} F validé automatiquement via GeniusPay !`,
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-          });
+// 4) Correction d'un numéro saisi par erreur à l'inscription (uniquement tant que le compte n'est pas vérifié).
+app.post("/api/verify/change-phone", verifyFirebaseToken, async (req, res) => {
+  try {
+    const uid = req.user.uid;
+    const newLocal = toLocalCiPhone(req.body?.newPhone);
+    if (!/^0\d{9}$/.test(newLocal)) {
+      return verifyFail(res, 400, "BAD_PHONE", "Numéro invalide (10 chiffres, ex : 0707070707).");
+    }
+    const newE164 = `225${newLocal}`;
 
-          // 🔔 Notification de confirmation de commande envoyée APRÈS paiement validé
-          const clientId = orderData.clientId || orderData.userId;
-          if (clientId) {
-            await sendInAppNotification({
-              userId: clientId,
-              title: "Commande enregistrée",
-              body: `Votre commande #${orderData.orderId || orderId} a bien été enregistrée et payée. Mambo vous informera de l'évolution de votre livraison.`,
-              type: "order_created",
-              orderId,
-            });
-          }
+    const userRef = db.collection("users").doc(uid);
+    const vRef = db.collection("wa_verifications").doc(uid);
+    const [userSnap, vSnap] = await Promise.all([userRef.get(), vRef.get()]);
+    if (!userSnap.exists) return verifyFail(res, 404, "NO_USER", "Compte introuvable.");
+    const u = userSnap.data();
 
-          const vendeurId = orderData?.vendeurId || orderData?.vendorId;
-          if (vendeurId) {
-            await sendInAppNotification({
-              userId: vendeurId,
-              title: `💰 Paiement GeniusPay reçu`,
-              body: `La commande #${orderData.orderId || orderId} (${paidAmount} F) a été réglée par le client.`,
-              type: "vendeur_order_paid",
-              orderId,
-            });
-          }
-        }
-      }
+    if (u.phoneVerified === true) {
+      return verifyFail(res, 409, "ALREADY_VERIFIED", "Ce numéro est déjà vérifié et ne peut plus être modifié ici.");
+    }
+    if (u.method !== "pattern") {
+      return verifyFail(res, 400, "NOT_PATTERN", "Ce compte ne se connecte pas par schéma. Contactez l'assistance.");
     }
 
-    res.status(200).json({ received: true });
+    const oldLocal = toLocalCiPhone(u.telephone || u.phone || u.telephoneE164);
+    if (oldLocal === newLocal) return verifyFail(res, 400, "SAME_PHONE", "C'est déjà le numéro de ce compte.");
+
+    const now = Date.now();
+    const ex = vSnap.exists ? vSnap.data() : {};
+    let wStart = ex.changeWindowStartMs || now;
+    let changes = ex.changeCount || 0;
+    if (now - wStart > 24 * 60 * 60 * 1000) {
+      wStart = now;
+      changes = 0;
+    }
+    if (changes >= 5) return verifyFail(res, 429, "TOO_MANY_CHANGES", "Trop de changements aujourd'hui. Réessayez demain.");
+
+    const [a, b, c, idx, ident] = await Promise.all([
+      db.collection("users").where("telephone", "==", newLocal).limit(1).get(),
+      db.collection("users").where("telephone", "==", newE164).limit(1).get(),
+      db.collection("users").where("phone", "==", newLocal).limit(1).get(),
+      db.collection("phoneIndex").doc(newE164).get(),
+      db.collection("wa_identities").doc(newLocal).get(),
+    ]);
+    const takenBy = [...a.docs, ...b.docs, ...c.docs].find((d) => d.id !== uid);
+    if (takenBy || (idx.exists && idx.data().uid !== uid) || (ident.exists && ident.data().uid !== uid)) {
+      return verifyFail(res, 409, "PHONE_TAKEN", "Ce numéro est déjà associé à un compte.");
+    }
+
+    const oldE164 = `225${oldLocal}`;
+    const oldIdxSnap = await db.collection("phoneIndex").doc(oldE164).get();
+    const oldIdx = oldIdxSnap.exists ? oldIdxSnap.data() : {};
+    const ts = admin.firestore.FieldValue.serverTimestamp();
+
+    const newIdx = {
+      uid,
+      email: oldIdx.email || u.technicalEmail || u.email,
+      role: oldIdx.role || u.role,
+      sectorZone: oldIdx.sectorZone || u.sectorZone || u.zone || null,
+      zone: oldIdx.zone || u.zone || u.sectorZone || null,
+      method: "pattern",
+      telephone: newLocal,
+      telephoneE164: newE164,
+      createdAt: oldIdx.createdAt || ts,
+      updatedAt: ts,
+    };
+
+    const batch = db.batch();
+    batch.update(userRef, {
+      telephone: newLocal,
+      phone: newLocal,
+      telephoneE164: newE164,
+      phoneChangedAt: ts,
+      updatedAt: ts,
+    });
+    batch.set(db.collection("phoneIndex").doc(newE164), newIdx);
+    if (oldIdxSnap.exists && oldE164 !== newE164) batch.delete(db.collection("phoneIndex").doc(oldE164));
+    batch.set(
+      vRef,
+      { uid, status: "none", changeWindowStartMs: wStart, changeCount: changes + 1, ref: admin.firestore.FieldValue.delete() },
+      { merge: true }
+    );
+    await batch.commit();
+
+    return res.status(200).json({ success: true, oldPhone: oldLocal, newPhone: newLocal });
   } catch (err) {
-    console.error("❌ Erreur Webhook GeniusPay:", err.message);
-    res.status(500).json({ error: err.message });
+    console.error("❌ /api/verify/change-phone :", err.message);
+    return verifyFail(res, 500, "SERVER", "Erreur serveur. Réessayez.");
   }
 });
 
@@ -471,49 +484,8 @@ app.listen(PORT, "0.0.0.0", () => {
 });
 
 // ==========================================
-// 3. INITIALISATION DE FIREBASE ADMIN
-// ==========================================
-const LEGACY_MERCHANT_NAME = process.env.LEGACY_MERCHANT_NAME || "LEGACY";
-const serviceAccountPath = path.resolve(process.cwd(), "serviceAccountKey.json");
-
-if (!admin.apps.length) {
-  if (fs.existsSync(serviceAccountPath)) {
-    const serviceAccount = JSON.parse(fs.readFileSync(serviceAccountPath, "utf8"));
-    admin.initializeApp({
-      credential: admin.credential.cert(serviceAccount),
-    });
-    console.log("✅ Firebase Admin initialisé via serviceAccountKey.json local.");
-  } else {
-    const projectId = process.env.FIREBASE_PROJECT_ID;
-    const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
-    let rawPrivateKey = process.env.FIREBASE_PRIVATE_KEY;
-
-    if (rawPrivateKey) {
-      rawPrivateKey = rawPrivateKey.replace(/\\n/g, "\n");
-    }
-
-    if (!projectId || !clientEmail || !rawPrivateKey) {
-      console.error("❌ ERREUR CRITIQUE : Identifiants Firebase introuvables.");
-      process.exit(1);
-    }
-
-    admin.initializeApp({
-      credential: admin.credential.cert({
-        projectId,
-        clientEmail,
-        privateKey: rawPrivateKey,
-      }),
-    });
-    console.log("✅ Firebase Admin initialisé via les variables d'environnement.");
-  }
-}
-
-const db = admin.firestore();
-
-// ==========================================
 // 4. FONCTIONS UTILITAIRES & LOGIQUE WHATSAPP
 // ==========================================
-
 async function safeSendMessage(sock, jid, content) {
   try {
     return await sock.sendMessage(jid, content);
@@ -611,9 +583,253 @@ function toLocalCiPhone(raw) {
 }
 
 // ==========================================
+// VÉRIFICATION DU NUMÉRO WHATSAPP (ANTI FAUX NUMÉROS)
+// ==========================================
+// <verify-helpers>
+const WA_BOT_NUMBER = String(process.env.WA_BOT_NUMBER || "2250778073456").replace(/\D/g, "");
+const VERIFY_REF_TTL_MS = 10 * 60 * 1000;
+const VERIFY_CODE_TTL_MS = 10 * 60 * 1000;
+const VERIFY_MAX_ATTEMPTS = 5;
+const VERIFY_MAX_STARTS_PER_HOUR = 5;
+const VERIFY_RESEND_MIN_MS = 30 * 1000;
+const VERIFY_REF_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const VERIFY_REF_REGEX = /MAMBO[\s_-]*((?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{8})/i;
+const VERIFY_SECRET = process.env.VERIFY_SECRET || "mambo-verify-secret";
+const REQUIRE_VERIFIED_FOR_LIVREUR_RELAY = process.env.WA_RELAY_REQUIRES_VERIFIED === "true";
+
+function generateVerifyRef() {
+  for (;;) {
+    let s = "";
+    for (let i = 0; i < 8; i++) s += VERIFY_REF_ALPHABET[crypto.randomInt(VERIFY_REF_ALPHABET.length)];
+    if (/\d/.test(s) && /[A-Z]/.test(s)) return s;
+  }
+}
+
+function generateVerifyCode() {
+  return String(crypto.randomInt(100000, 1000000));
+}
+
+function hashVerifyCode(uid, code) {
+  return crypto.createHmac("sha256", VERIFY_SECRET).update(`${uid}:${code}`).digest("hex");
+}
+
+function safeEqualHex(a, b) {
+  try {
+    const ba = Buffer.from(String(a), "hex");
+    const bb = Buffer.from(String(b), "hex");
+    return ba.length > 0 && ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
+  } catch (_) {
+    return false;
+  }
+}
+
+function extractMessageText(msg) {
+  let m = msg?.message || {};
+  m =
+    m.ephemeralMessage?.message ||
+    m.viewOnceMessage?.message ||
+    m.documentWithCaptionMessage?.message ||
+    m;
+  return m.conversation || m.extendedTextMessage?.text || m.imageMessage?.caption || m.videoMessage?.caption || "";
+}
+
+function extractVerifyRef(text) {
+  const m = String(text || "").match(VERIFY_REF_REGEX);
+  return m ? m[1].toUpperCase() : null;
+}
+
+function jidToDigits(jid) {
+  if (typeof jid !== "string" || !jid.endsWith("@s.whatsapp.net")) return "";
+  return jid.split("@")[0].split(":")[0].replace(/\D/g, "");
+}
+
+function isLivreurRoleName(role) {
+  const r = String(role || "").toLowerCase();
+  return r.includes("livreur") || r === "driver";
+}
+
+function maskPhone(local) {
+  const d = String(local || "");
+  if (d.length < 6) return "••••";
+  return d.slice(0, 2) + "•".repeat(d.length - 4) + d.slice(-2);
+}
+
+async function resolveSenderPhone(sock, msg) {
+  const k = msg?.key || {};
+  const direct = [k.remoteJid, k.participant, k.remoteJidAlt, k.participantAlt, k.participantPn, k.senderPn, msg?.senderPn];
+  for (const j of direct) {
+    const d = jidToDigits(j);
+    if (d) return d;
+  }
+  const lid = [k.remoteJid, k.participant].find((j) => typeof j === "string" && j.endsWith("@lid"));
+  const repo = sock?.signalRepository?.lidMapping;
+  if (lid && repo && typeof repo.getPNForLID === "function") {
+    for (const arg of [lid, lid.split("@")[0]]) {
+      try {
+        const pn = await repo.getPNForLID(arg);
+        if (!pn) continue;
+        const d = jidToDigits(String(pn).includes("@") ? pn : `${pn}@s.whatsapp.net`);
+        if (d) return d;
+      } catch (_) {
+        /* on essaie l'argument suivant */
+      }
+    }
+  }
+  return "";
+}
+// </verify-helpers>
+
+// Reçoit un message WhatsApp ; renvoie true si c'était un message de vérification (déjà traité).
+async function handlePhoneVerificationMessage(sock, msg) {
+  const remoteJid = msg.key.remoteJid;
+  const ref = extractVerifyRef(extractMessageText(msg));
+  if (!ref) return false;
+
+  const reply = (text) => safeSendMessage(sock, remoteJid, { text });
+
+  const snap = await db.collection("wa_verifications").where("ref", "==", ref).limit(1).get();
+  if (snap.empty) {
+    await reply("❌ Code de vérification inconnu ou expiré.\n\nRouvrez l'application Mambo pour en obtenir un nouveau.");
+    return true;
+  }
+
+  const vDoc = snap.docs[0];
+  const v = vDoc.data();
+  const uid = vDoc.id;
+  const now = Date.now();
+
+  if (v.status === "verified") {
+    await reply("✅ Votre numéro est déjà vérifié. Retournez dans l'application Mambo.");
+    return true;
+  }
+  if (now > (v.refExpiresAtMs || 0)) {
+    await reply("⌛ Ce code de vérification a expiré.\n\nRouvrez l'application Mambo pour en obtenir un nouveau.");
+    return true;
+  }
+  if (v.codeSentAtMs && now - v.codeSentAtMs < VERIFY_RESEND_MIN_MS) {
+    return true;
+  }
+
+  const userSnap = await db.collection("users").doc(uid).get();
+  if (!userSnap.exists) {
+    await reply("⚠️ Compte introuvable. Contactez l'assistance Mambo.");
+    return true;
+  }
+  const u = userSnap.data();
+  const declaredLocal = toLocalCiPhone(u.telephone || u.phone || u.telephoneE164);
+
+  const senderDigits = await resolveSenderPhone(sock, msg);
+  if (!senderDigits) {
+    console.warn(`[Vérif] Numéro de l'expéditeur illisible (jid=${remoteJid}) pour uid=${uid}`);
+    await reply(
+      "⚠️ Nous n'avons pas pu lire votre numéro WhatsApp.\n\nRéessayez depuis le téléphone dont le numéro est celui de votre compte, ou contactez l'assistance Mambo."
+    );
+    return true;
+  }
+  const senderLocal = toLocalCiPhone(senderDigits);
+
+  if (!declaredLocal || senderLocal !== declaredLocal) {
+    console.warn(`[Vérif] Numéro différent pour uid=${uid} (compte=${maskPhone(declaredLocal)} / WhatsApp=${maskPhone(senderLocal)})`);
+    await reply(
+      `⚠️ Ce numéro WhatsApp ne correspond pas à celui de votre compte Mambo (${maskPhone(declaredLocal)}).\n\nEnvoyez le message depuis le WhatsApp du numéro utilisé à l'inscription.`
+    );
+    return true;
+  }
+
+  const idSnap = await db.collection("wa_identities").doc(senderLocal).get();
+  if (idSnap.exists && idSnap.data().uid !== uid) {
+    await reply("⚠️ Ce numéro WhatsApp est déjà vérifié sur un autre compte Mambo. Contactez l'assistance.");
+    return true;
+  }
+
+  const code = generateVerifyCode();
+  await vDoc.ref.update({
+    status: "code_sent",
+    codeHash: hashVerifyCode(uid, code),
+    codeAttempts: 0,
+    codeExpiresAtMs: now + VERIFY_CODE_TTL_MS,
+    codeSentAtMs: now,
+    codeSentAt: admin.firestore.FieldValue.serverTimestamp(),
+    waJid: remoteJid,
+    waLid: remoteJid.endsWith("@lid") ? remoteJid : null,
+    waPhone: senderLocal,
+  });
+
+  await reply(
+    `🔐 *Mambo* — votre code de vérification : *${code}*\n\nSaisissez-le dans l'application. Valable 10 minutes.\nNe le communiquez à personne.`
+  );
+  return true;
+}
+
+// ==========================================
+// ADAPTATEUR D'AUTHENTIFICATION FIRESTORE POUR BAILEYS
+// ==========================================
+async function useFirestoreAuthState(db, collectionName = "mambo_whatsapp_session") {
+  const writeData = async (data, id) => {
+    const jsonString = JSON.stringify(data, BufferJSON.replacer);
+    await db.collection(collectionName).doc(id).set({ data: jsonString });
+  };
+
+  const readData = async (id) => {
+    try {
+      const docSnap = await db.collection(collectionName).doc(id).get();
+      if (!docSnap.exists) return null;
+      return JSON.parse(docSnap.data().data, BufferJSON.reviver);
+    } catch (error) {
+      return null;
+    }
+  };
+
+  const removeData = async (id) => {
+    try {
+      await db.collection(collectionName).doc(id).delete();
+    } catch (_) {}
+  };
+
+  const creds = (await readData("creds")) || initAuthCreds();
+
+  const state = {
+    creds,
+    keys: {
+      get: async (type, ids) => {
+        const data = {};
+        for (const id of ids) {
+          const value = await readData(`${type}-${id}`);
+          if (value) {
+            data[id] = value;
+          }
+        }
+        return data;
+      },
+      set: async (data) => {
+        const tasks = [];
+        for (const category of Object.keys(data)) {
+          for (const id of Object.keys(data[category])) {
+            const value = data[category][id];
+            const key = `${category}-${id}`;
+            if (value) {
+              tasks.push(writeData(value, key));
+            } else {
+              tasks.push(removeData(key));
+            }
+          }
+        }
+        await Promise.all(tasks);
+      },
+    },
+  };
+
+  return {
+    state,
+    saveCreds: async () => {
+      await writeData(state.creds, "creds");
+    },
+  };
+}
+
+// ==========================================
 // 5. VOIE ALTERNATIVE : TRAITEMENT & REÇUS WAVE (IA GEMINI)
 // ==========================================
-
 const PASS_FREE_PRICES = {
   abidjan: { h12: 2000, h24: 5000 },
   externe: { h12: 500, h24: 1000 },
@@ -710,9 +926,7 @@ isAmountCorrect = true si montant extrait == montant attendu (quand fourni), sin
   try {
     const response = await fetch(endpoint, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
 
@@ -722,10 +936,7 @@ isAmountCorrect = true si montant extrait == montant attendu (quand fourni), sin
 
     const json = await response.json();
     const parts = json?.candidates?.[0]?.content?.parts;
-    rawText =
-      (Array.isArray(parts) && parts.map((p) => p.text || "").join("")) ||
-      json?.candidates?.[0]?.content?.parts?.[0]?.text ||
-      "";
+    rawText = (Array.isArray(parts) && parts.map((p) => p.text || "").join("")) || json?.candidates?.[0]?.content?.parts?.[0]?.text || "";
 
     if (!rawText) {
       throw new Error("Réponse IA vide. Renvoyez une capture nette du reçu Wave.");
@@ -755,20 +966,11 @@ isAmountCorrect = true si montant extrait == montant attendu (quand fourni), sin
     isStatusCompleted: Boolean(parsed?.checklist?.isStatusCompleted),
   };
 
-  const detectedAmount =
-    parsed?.detectedAmount != null ? Number(parsed.detectedAmount) : null;
-
-  let transactionId =
-    (parsed?.transactionId && String(parsed.transactionId).trim()) || null;
+  const detectedAmount = parsed?.detectedAmount != null ? Number(parsed.detectedAmount) : null;
+  let transactionId = (parsed?.transactionId && String(parsed.transactionId).trim()) || null;
 
   if (!transactionId || transactionId.length < 4) {
-    const crypto = await import("crypto");
-    const hash = crypto
-      .createHash("sha256")
-      .update(base64Image.slice(0, 8000) + String(detectedAmount || 0))
-      .digest("hex")
-      .slice(0, 20)
-      .toUpperCase();
+    const hash = crypto.createHash("sha256").update(base64Image.slice(0, 8000) + String(detectedAmount || 0)).digest("hex").slice(0, 20).toUpperCase();
     transactionId = `WAVE_${hash}`;
   }
 
@@ -793,9 +995,7 @@ isAmountCorrect = true si montant extrait == montant attendu (quand fourni), sin
     buyerPhone: parsed?.buyerPhone || "",
     merchantName: parsed?.merchantName || null,
     checklist,
-    rejectionReason:
-      parsed?.rejectionReason ||
-      (!amountMatches ? `montant extrait (${detectedAmount}) ≠ commande (${amountHint})` : null),
+    rejectionReason: parsed?.rejectionReason || (!amountMatches ? `montant extrait (${detectedAmount}) ≠ commande (${amountHint})` : null),
   };
 }
 
@@ -898,10 +1098,7 @@ async function processClientOrderPaymentAtomique({ clientId, clientName, amount,
     });
 
     if (clientRef) {
-      tx.set(clientRef, {
-        dernierPaiementArticles: transactionId,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      }, { merge: true });
+      tx.set(clientRef, { dernierPaiementArticles: transactionId, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
     }
 
     if (orderId) {
@@ -919,7 +1116,6 @@ async function processClientOrderPaymentAtomique({ clientId, clientName, amount,
     }
   });
 
-  // 🔔 Notification de confirmation de commande envoyée APRÈS paiement Wave validé
   if (clientId && orderId) {
     await sendInAppNotification({
       userId: clientId,
@@ -942,25 +1138,12 @@ async function processClientOrderPaymentAtomique({ clientId, clientName, amount,
       extra: { vendeurPhone: vendeurPhone || null, vendeurId },
     });
     if (sock) {
-      await sendWhatsAppToVendor(
-        sock,
-        vendeurId,
-        `🔔 *💰 Paiement reçu — ${boutiqueNom}*\n\nLe client ${clientName} a réglé ${amount} F pour "${itemName}". Consultez votre tableau de bord.`
-      );
+      await sendWhatsAppToVendor(sock, vendeurId, `🔔 *💰 Paiement reçu — ${boutiqueNom}*\n\nLe client ${clientName} a réglé ${amount} F pour "${itemName}". Consultez votre tableau de bord.`);
     }
   }
 }
 
-async function processClientCommissionAtomique({
-  clientId,
-  clientName,
-  amount,
-  transactionId,
-  orderId,
-  courseId,
-  assignedCoursierId,
-  merchantNameUsed,
-}) {
+async function processClientCommissionAtomique({ clientId, clientName, amount, transactionId, orderId, courseId, assignedCoursierId, merchantNameUsed }) {
   const payRef = db.collection("paiements_verifies").doc(transactionId);
 
   await db.runTransaction(async (tx) => {
@@ -1016,7 +1199,16 @@ async function processClientCommissionAtomique({
   });
 }
 
+// ==========================================
+// 6. RELAIS WHATSAPP ET ÉCOUTE DES COURSES (CORRIGÉS)
+// ==========================================
+let isRelayActive = false;
+let isCourseListenerActive = false;
+
 function startInAppToWhatsAppRelay(sock) {
+  if (isRelayActive) return;
+  isRelayActive = true;
+
   db.collection("inAppMessages")
     .where("whatsappRelayed", "==", false)
     .onSnapshot((snap) => {
@@ -1033,6 +1225,14 @@ function startInAppToWhatsAppRelay(sock) {
           const userSnap = await db.collection("users").doc(receiverId).get();
           if (userSnap.exists) {
             const userData = userSnap.data();
+            if (REQUIRE_VERIFIED_FOR_LIVREUR_RELAY && isLivreurRoleName(userData.role) && userData.phoneVerified !== true) {
+              await db.collection("inAppMessages").doc(docId).update({
+                whatsappRelayed: true,
+                whatsappRelayError: "Numéro non vérifié",
+                whatsappRelayedAt: admin.firestore.FieldValue.serverTimestamp(),
+              });
+              return;
+            }
             if (userData.whatsappLid) {
               targetJid = userData.whatsappLid.includes("@") ? userData.whatsappLid : `${userData.whatsappLid}@lid`;
             } else if (userData.telephone || userData.phone) {
@@ -1047,26 +1247,91 @@ function startInAppToWhatsAppRelay(sock) {
           }
 
           if (targetJid) {
-            await safeSendMessage(sock, targetJid, {
-              text: `🔔 *${title || "Mambo"}*\n\n${msgBody}`,
-            });
+            await safeSendMessage(sock, targetJid, { text: `🔔 *${title || "Mambo"}*\n\n${msgBody}` });
             await db.collection("inAppMessages").doc(docId).update({
               whatsappRelayed: true,
+              whatsappRelayedAt: admin.firestore.FieldValue.serverTimestamp(),
+            });
+          } else {
+            console.warn(`[Relais] Impossible d'envoyer à ${receiverId} : aucun numéro.`);
+            await db.collection("inAppMessages").doc(docId).update({
+              whatsappRelayed: true,
+              whatsappRelayError: "Numéro introuvable",
               whatsappRelayedAt: admin.firestore.FieldValue.serverTimestamp(),
             });
           }
         } catch (err) {
           console.warn("[Relais WhatsApp Error]:", err.message);
+          await db.collection("inAppMessages").doc(docId).update({
+            whatsappRelayed: true,
+            whatsappRelayError: err.message,
+            whatsappRelayedAt: admin.firestore.FieldValue.serverTimestamp(),
+          }).catch(() => {});
         }
       });
     });
 }
 
+// ✅ ÉCOUTEUR DE STATUT DES COURSES (Big Brother)
+const courseStatusCache = new Map();
+
+function listenToCourseStatusChanges() {
+  if (isCourseListenerActive) return;
+  isCourseListenerActive = true;
+
+  db.collection("courses").onSnapshot((snapshot) => {
+    snapshot.docChanges().forEach(async (change) => {
+      if (change.type !== "modified" && change.type !== "added") return;
+
+      const courseId = change.doc.id;
+      const course = change.doc.data();
+      const currentStatus = course.status;
+      const previousStatus = courseStatusCache.get(courseId);
+
+      courseStatusCache.set(courseId, currentStatus);
+
+      if (change.type === "added" && !previousStatus) return;
+      if (previousStatus === currentStatus) return;
+
+      const clientId = course.clientId || course.clientUserId || course.userId;
+      if (!clientId) return;
+
+      let title = "";
+      let body = "";
+
+      if (currentStatus === "accepted") {
+        title = "Livreur trouvé !";
+        body = "Votre livreur a accepté la course et se dirige vers le point de ramassage.";
+      } else if (currentStatus === "in_transit") {
+        title = "Colis en route 🚚";
+        body = "Votre livreur a récupéré votre colis et est en route vers la destination.";
+      } else if (currentStatus === "arrived_at_client") {
+        title = "Livreur arrivé 📍";
+        body = "Votre livreur est arrivé à destination avec votre colis.";
+      } else if (currentStatus === "completed") {
+        title = "Livraison terminée ✅";
+        body = "Votre commande a été livrée avec succès. Merci d'avoir choisi Mambo !";
+      }
+
+      if (title && body) {
+        await sendInAppNotification({
+          userId: clientId,
+          title,
+          body,
+          type: `course_${currentStatus}`,
+          courseId,
+          orderId: course.orderId || course.linkedOrderId || null,
+        });
+      }
+    });
+  });
+}
+
 // ==========================================
-// 6. CONNEXION BAILEYS ET GESTION DES MESSAGES
+// 7. CONNEXION BAILEYS ET GESTION DES MESSAGES
 // ==========================================
 async function connectToWhatsApp() {
-  const { state, saveCreds } = await useMultiFileAuthState("auth_info_baileys");
+  const { state, saveCreds } = await useFirestoreAuthState(db, "mambo_whatsapp_session");
   let version;
   try {
     const v = await fetchLatestWaWebVersion();
@@ -1104,14 +1369,20 @@ async function connectToWhatsApp() {
     });
   }
 
-  sock.ev.on("connection.update", (update) => {
+  sock.ev.on("connection.update", async (update) => {
     const { connection, lastDisconnect } = update;
     if (connection === "close") {
       const code = lastDisconnect?.error?.output?.statusCode;
       const isLoggedOut = code === DisconnectReason.loggedOut;
       if (isLoggedOut) {
-        const authPath = path.resolve(process.cwd(), "auth_info_baileys");
-        if (fs.existsSync(authPath)) fs.rmSync(authPath, { recursive: true, force: true });
+        try {
+          const snapshot = await db.collection("mambo_whatsapp_session").get();
+          const batch = db.batch();
+          snapshot.docs.forEach((d) => batch.delete(d.ref));
+          await batch.commit();
+        } catch (e) {
+          console.warn("Erreur nettoyage session Firestore :", e);
+        }
         setTimeout(() => connectToWhatsApp(), 2000);
       } else {
         setTimeout(() => connectToWhatsApp(), 5000);
@@ -1119,6 +1390,7 @@ async function connectToWhatsApp() {
     } else if (connection === "open") {
       console.log("✅ WhatsApp Business connecté et opérationnel !");
       startInAppToWhatsAppRelay(sock);
+      listenToCourseStatusChanges();
     }
   });
 
@@ -1130,6 +1402,14 @@ async function connectToWhatsApp() {
       const remoteJid = msg.key.remoteJid;
       if (!remoteJid || remoteJid.endsWith("@g.us") || remoteJid.includes("status@broadcast")) continue;
 
+      // Messages "MAMBO-XXXXXXXX" : vérification du numéro (traités ici, pas de suite)
+      try {
+        if (await handlePhoneVerificationMessage(sock, msg)) continue;
+      } catch (verifErr) {
+        console.error("[Vérif] Erreur :", verifErr.message);
+        continue;
+      }
+
       const currentLid = remoteJid.endsWith("@lid") ? remoteJid : null;
       const rawSenderNumber = remoteJid.replace(/@.*$/, "").replace(/\D/g, "");
 
@@ -1140,6 +1420,11 @@ async function connectToWhatsApp() {
         realPhoneNumber = remoteJid.replace(/@.*$/, "").replace(/\D/g, "");
       } else if (msg.key.remoteJidAlt && msg.key.remoteJidAlt.endsWith("@s.whatsapp.net")) {
         realPhoneNumber = msg.key.remoteJidAlt.replace(/@.*$/, "").replace(/\D/g, "");
+      }
+
+      if (!realPhoneNumber) {
+        const resolvedPhone = await resolveSenderPhone(sock, msg);
+        if (resolvedPhone) realPhoneNumber = resolvedPhone;
       }
 
       let userCheckSnap = { empty: true };
@@ -1160,30 +1445,6 @@ async function connectToWhatsApp() {
 
           querySnap = await db.collection("users").where("telephoneE164", "==", variant).limit(1).get();
           if (!querySnap.empty) { userCheckSnap = querySnap; break; }
-        }
-      }
-
-      if (userCheckSnap.empty && currentLid) {
-        try {
-          const fallbackSnap = await db.collection("users")
-            .where("whatsappLid", "==", "")
-            .orderBy("updatedAt", "desc")
-            .limit(1)
-            .get();
-
-          if (!fallbackSnap.empty) {
-            userCheckSnap = fallbackSnap;
-          } else {
-            const fallbackSnap2 = await db.collection("users")
-              .where("whatsappLid", "==", "")
-              .limit(1)
-              .get();
-            if (!fallbackSnap2.empty) {
-              userCheckSnap = fallbackSnap2;
-            }
-          }
-        } catch (planBErr) {
-          console.warn("[Plan B Warning]:", planBErr.message);
         }
       }
 

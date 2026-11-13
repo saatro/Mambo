@@ -8,8 +8,6 @@ import "react-toastify/dist/ReactToastify.css";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { auth, db, messaging } from "./firebase";
 import CGUModal from "./pages/CGUModal";
-import { ShieldAlert, MessageSquare, CheckCircle2 } from "lucide-react";
-
 
 import { CartProvider } from "./Context/CartContext";
 import CartCourseWeb from "./pages/CartCourseWeb";
@@ -18,7 +16,7 @@ import PrivacyPolicy from "./pages/PrivacyPolicy";
 import AdminFraudDashboard from "./components/AdminFraudDashboard";
 import MesCourses from "./components/MesCourses";
 import ProfilClient from "./components/ProfilClient";
-import PageProfilVendeur from "./pages/PageProfilVendeur";
+
 import AdminHome from "./pages/AdminHome";
 import AdminLogin from "./pages/AdminLogin";
 import AdminProofs from "./pages/AdminProofs";
@@ -75,143 +73,12 @@ import VendeurInbox from './components/VendeurInbox';
 import AdminInbox from './components/AdminInbox';
 
 const EXTERNAL_ROLES = ["livreur-externe"];
-const ADMIN_PHONE = "0778073456";
-
-// ── MODAL GLOBAL D'ASSISTANCE VENDEUR ───────────────────────────
-function AssistantModalGlobal({ role }) {
-  const [showModal, setShowModal] = useState(false);
-  const [isSaved, setIsSaved] = useState(false);
-
-  useEffect(() => {
-    // S'affiche uniquement si l'utilisateur connecté est un vendeur
-    if (role === "vendeur") {
-      const assistantDone = localStorage.getItem("vendeur_assistant_validated");
-      if (!assistantDone) {
-        setShowModal(true);
-      }
-    } else {
-      setShowModal(false);
-    }
-  }, [role]);
-
-  const handleOpenWhatsApp = () => {
-    const text = encodeURIComponent("Bonjour Mambo, je valide mon inscription vendeur et mon canal de notification.");
-    window.open(`https://wa.me/225${ADMIN_PHONE}?text=${text}`, "_blank");
-    
-    setIsSaved(true);
-    localStorage.setItem("vendeur_assistant_validated", "true");
-
-    setTimeout(() => {
-      setShowModal(false);
-    }, 2000);
-  };
-
-  if (!showModal) return null;
-
-  return (
-    <div style={modalStyles.overlay}>
-      <div style={modalStyles.modal}>
-        <div style={modalStyles.iconBox}>
-          <ShieldAlert size={40} color="#10b981" />
-        </div>
-        <h2 style={modalStyles.title}>Dernière étape requise !</h2>
-        <p style={modalStyles.text}>
-          Pour activer instantanément vos notifications de commandes, vos alertes de paiement Wave et lier votre canal WhatsApp sécurisé, veuillez enregistrer notre contact assistant.
-        </p>
-        
-        <button 
-          type="button"
-          onClick={handleOpenWhatsApp} 
-          style={{ ...modalStyles.btn, background: isSaved ? "#10b981" : "#25d366" }}
-        >
-          {isSaved ? (
-            <>
-              <CheckCircle2 size={20} /> Redirection en cours...
-            </>
-          ) : (
-            <>
-              <MessageSquare size={20} /> ENREGISTRER LE CONTACT ASSISTANT
-            </>
-          )}
-        </button>
-      </div>
-    </div>
-  );
-}
-
-const modalStyles = {
-  overlay: {
-    position: "fixed",
-    top: 0,
-    left: 0,
-    width: "100vw",
-    height: "100vh",
-    background: "rgba(15, 23, 42, 0.85)",
-    display: "flex",
-    justifyContent: "center",
-    alignItems: "center",
-    zIndex: 9999,
-    padding: "20px",
-    backdropFilter: "blur(5px)",
-  },
-  modal: {
-    background: "#ffffff",
-    width: "100%",
-    maxWidth: "420px",
-    borderRadius: "24px",
-    padding: "30px",
-    textAlign: "center",
-    boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
-  },
-  iconBox: {
-    background: "#f0fdf4",
-    width: "70px",
-    height: "70px",
-    borderRadius: "20px",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    margin: "0 auto 20px",
-  },
-  title: {
-    fontSize: "20px",
-    fontWeight: "900",
-    color: "#1e293b",
-    marginBottom: "10px",
-  },
-  text: {
-    fontSize: "13px",
-    color: "#64748b",
-    lineHeight: "1.5",
-    marginBottom: "25px",
-  },
-  btn: {
-    width: "100%",
-    padding: "16px",
-    color: "#ffffff",
-    border: "none",
-    borderRadius: "14px",
-    fontSize: "14px",
-    fontWeight: "800",
-    cursor: "pointer",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: "10px",
-    transition: "background 0.3s",
-  },
-};
 
 export default function App() {
   const [user, setUser] = useState(null);
   const [role, setRole] = useState("loading");
   const [userZone, setUserZone] = useState("");
   const [loading, setLoading] = useState(true);
-  
-
-  
-
-  
 
   const setupNotifications = useCallback(async (userId) => {
     if (!userId || !messaging) return;
@@ -331,14 +198,10 @@ export default function App() {
   const rootRedirect = () => {
     if (!user) return <Navigate to="/acces" replace />;
     
-    // Normalisation stricte du rôle en minuscules
     const currentRole = (role || "").toLowerCase().trim();
 
     if (currentRole === "admin") return <Navigate to="/admin-home" replace />;
-    
-    // Correction : Redirection prioritaire et explicite du livreur urbain vers son home
     if (currentRole === "livreur") return <Navigate to="/livreur-home" replace />;
-    
     if (currentRole === "vendeur") return <Navigate to="/vendeur-dashboard" replace />;
     if (currentRole === "coursier") return <Navigate to="/espace-coursier" replace />;
 
@@ -347,11 +210,9 @@ export default function App() {
       return <Navigate to={`/livreur-secteur/${zone}`} replace />;
     }
 
-    // Par sécurité, si le rôle n'est explicitement ni un livreur ni un admin/vendeur/coursier, redirection client
     return <Navigate to="/client-home" replace />;
   };
 
-  // Écran de chargement global pour empêcher la page blanche au F5
   if (loading || role === "loading") {
     return (
       <div className="fixed inset-0 z-[3000] flex flex-col items-center justify-center bg-white/90 backdrop-blur-sm transition-all duration-300">
@@ -369,9 +230,6 @@ export default function App() {
     <CartProvider>
       <div className="min-h-screen antialiased bg-slate-50 text-slate-800">
         <ToastContainer position="top-center" autoClose={3500} limit={1} closeButton={false} />
-
-        {/* Intégration globale du modal vendeur */}
-        <AssistantModalGlobal role={role} />
 
         <Routes>
           <Route path="/" element={rootRedirect()} />
@@ -405,7 +263,6 @@ export default function App() {
             }
           />
 
-          {/* Routes du Marché */}
           <Route 
             path="/marketplace" 
             element={
@@ -513,14 +370,7 @@ export default function App() {
             }
           />
 
-          <Route
-  path="/profil-vendeur"
-  element={
-    <ProtectedRoute allow={["vendeur", "admin"]} userRole={role} userZone={userZone}>
-      <PageProfilVendeur />
-    </ProtectedRoute>
-  }
-/>
+          
           <Route path="/privacy-policy" element={<PrivacyPolicy />} />
 
           {/* Confirmations & Suivi */}
@@ -559,7 +409,7 @@ export default function App() {
             path="/upload-recu"
             element={
               <ProtectedRoute
-                allow={["livreur", "livreur-externe", "coursier", "vendeur", "admin"]}
+                allow={["client", "livreur", "livreur-externe", "coursier", "vendeur", "admin"]}
                 userRole={role}
                 userZone={userZone}
               >

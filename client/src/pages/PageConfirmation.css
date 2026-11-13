@@ -17,6 +17,8 @@
   scrollbar-color: #cbd5e1 transparent;
 }
 
+
+
 /* Scrollbar Webkit (Chrome, Safari, Edge) */
 .confirmation-page::-webkit-scrollbar {
   width: 6px;
@@ -34,12 +36,15 @@
 
 .confirmation-container {
   width: 100%;
-  max-width: 500px;
-  display: flex;
-  flex-direction: column;
-  gap: 17px;
+  max-width: 420px;
+  margin: 0 auto;
+  background: white;
+  border-radius: 24px;
+  padding: 20px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+  max-height: 90vh;
+  overflow-y: auto; /* Permet le défilement si l'écran est petit */
 }
-
 /* ========================================
    HEADER
    ======================================== */

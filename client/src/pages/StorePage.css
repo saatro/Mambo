@@ -8,8 +8,8 @@
   --text-main: #0f172a;
   --text-muted: #64748b;
   --mambo-purple: #6103cc;
-  --header-large: 110px;
-  --header-shrunk: 65px;
+  --header-large: 150px;
+  --header-shrunk: 100px;
   --cb-apple: cubic-bezier(0.4, 0, 0.2, 1);
   --shadow-real: 0 10px 25px -5px rgba(0,0,0,0.05), 0 8px 10px -6px rgba(0,0,0,0.05);
   --shadow-btn: 0 4px 12px rgba(0, 0, 0, 0.12);
@@ -66,16 +66,16 @@ html, body {
   position: fixed;
   top: 0; left: 0; right: 0;
   z-index: 1000;
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(13px);
+  -webkit-backdrop-filter: blur(13px);
   background: rgba(255, 255, 255, 0.95);
-  border-bottom: 2px solid rgba(97, 3, 204, 0.15);
+  border-bottom: 4px solid rgba(97, 3, 204, 0.15);
   border-bottom-left-radius: 20px;
   border-bottom-right-radius: 20px;
   transition: all 0.35s var(--cb-apple);
   display: flex;
   align-items: center;
-  background-size: cover;
+  background-size: auto;
   background-position: center;
   background-repeat: no-repeat;
   overflow: hidden;
@@ -85,14 +85,15 @@ html, body {
 .s-dynamic-header.large { height: var(--header-large); }
 .s-dynamic-header.shrunk {
   height: var(--header-shrunk);
+  display: flex;
   background-color: rgba(255, 255, 255, 0.95);
   background-image: none !important;
   box-shadow: 0 4px 20px rgba(0,0,0,0.06);
 }
 
 .s-dynamic-header.has-bg.large {
-  border-bottom: 2px solid var(--mambo-purple);
-  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.2);
+  border-bottom: 4px solid var(--mambo-purple);
+  box-shadow: 0 10px 30px rgba(111, 2, 178, 0.212);
 }
 
 .s-header-content {
@@ -121,7 +122,7 @@ html, body {
   height: 48px;
   border-radius: 14px;
   object-fit: cover;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  box-shadow: 0 4px 12px rgba(106, 1, 155, 0.045);
   border: 2px solid #ffffff;
   transition: 0.3s var(--cb-apple);
   flex-shrink: 0;
@@ -137,7 +138,7 @@ html, body {
 
 .has-bg.large .s-brand-info {
   color: #ffffff;
-  text-shadow: 0 2px 8px rgba(0,0,0,0.6);
+  text-shadow: 0 2px 8px rgba(140, 1, 182, 0.386);
 }
 
 .s-brand-info h1 {
@@ -200,7 +201,7 @@ html, body {
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 0 16px 140px;
+  padding: 0 5px 60px;
   scroll-behavior: smooth;
   -webkit-overflow-scrolling: touch;
 }
@@ -235,6 +236,7 @@ html, body {
   border: 1px solid rgba(0, 0, 0, 0.04);
   position: relative;
   width: 100%;
+  padding: 3px 3px 0;
 }
 
 .s-hero-inner {
@@ -246,20 +248,20 @@ html, body {
 .s-hero-visual {
   position: relative;
   user-select: none;
-  padding: 12px 12px 0;
+  padding: 3px 3px 0;
 }
 
 /* --- GALERIE PHOTO & MINIATURES --- */
 .s-modern-gallery {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 13px;
 }
 
 .s-main-image-wrapper {
   width: 100%;
   aspect-ratio: 4/3;
-  border-radius: 18px;
+  border-radius: 13px;
   overflow: hidden;
   background: #f1f5f9;
   border: 1px solid rgba(0, 0, 0, 0.04);
@@ -278,7 +280,7 @@ html, body {
   position: absolute;
   bottom: 8px;
   right: 8px;
-  background: rgba(15, 23, 42, 0.82);
+  background: rgba(144, 174, 243, 0.82);
   color: #ffffff;
   font-size: 10px;
   font-weight: 800;
@@ -292,7 +294,7 @@ html, body {
   position: absolute;
   top: 8px;
   right: 8px;
-  background: rgba(15, 23, 42, 0.7);
+  background: rgba(53, 85, 159, 0.556);
   color: #fff;
   font-size: 10px;
   font-weight: 700;
@@ -314,9 +316,9 @@ html, body {
   height: 64px;
   border-radius: 12px;
   overflow: hidden;
-  border: 2px solid transparent;
+  border: 1px solid transparent;
   background: #f1f5f9;
-  padding: 0;
+  padding: 3px;
   cursor: pointer;
   flex-shrink: 0;
   transition: all 0.2s ease;
@@ -330,7 +332,7 @@ html, body {
 
 .s-thumb-btn.active {
   border-color: var(--mambo-purple);
-  box-shadow: 0 4px 12px rgba(97, 3, 204, 0.25);
+  box-shadow: 0 4px 8px rgba(207, 207, 208, 0.119);
   transform: translateY(-2px);
 }
 

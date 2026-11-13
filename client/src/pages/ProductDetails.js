@@ -1,15 +1,16 @@
 /* eslint-disable no-unused-vars */
 import React, { useState, useEffect, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { db } from "../firebase";
-import { doc, getDoc, collection, query, where, limit, getDocs } from "firebase/firestore";
+import { db, auth } from "../firebase";
+import { doc, getDoc, collection, query, limit, getDocs, updateDoc, serverTimestamp } from "firebase/firestore";
 import {
   ChevronLeft,
   Loader2,
   ShoppingCart,
   ShieldCheck,
   Store,
-  ChevronRight,
+  PhoneCall,
+  CreditCard,
 } from "lucide-react";
 import { useCart } from "../Context/CartContext";
 import { toast, ToastContainer } from "react-toastify";
@@ -48,6 +49,17 @@ export default function ProductDetails() {
   const [loading, setLoading] = useState(true);
   const [activeImgIndex, setActiveImgIndex] = useState(0);
 
+  const [showVendorPhone, setShowVendorPhone] = useState(false);
+  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+  const [currentUser, setCurrentUser] = useState(null);
+
+  useEffect(() => {
+    const unsubscribeAuth = auth.onAuthStateChanged((u) => {
+      setCurrentUser(u);
+    });
+    return () => unsubscribeAuth();
+  }, []);
+
   useEffect(() => {
     let isMounted = true;
 
@@ -82,7 +94,6 @@ export default function ProductDetails() {
 
         if (isMounted) setProduct(full);
 
-        // Enrichissement vendeur
         const vid = getVendorId(full);
         if (vid) {
           try {
@@ -93,12 +104,12 @@ export default function ProductDetails() {
                 id: vid,
                 nom: vd.enseigne || vd.nomBoutique || vd.nomComplet || vd.nom || "Boutique Mambo",
                 logo: vd.photoURL || vd.logo || null,
+                telephone: vd.telephone || vd.phone || null,
               });
             }
           } catch (_) {}
         }
 
-        // Suggestions même catégorie
         try {
           const t = normalizeType(full);
           const qSug = query(collection(db, "products"), limit(12));
@@ -144,7 +155,8 @@ export default function ProductDetails() {
     Number(product.prixPromo) < Number(product.prix);
   const currentPrice = isPromo ? product.prixPromo : product?.prix;
   const productType = normalizeType(product);
-  const isSupermarket = productType === "supermarket";
+  
+  const isDirectContactType = ["immobilier", "vehicule", "deal_particulier", "particulier"].includes(productType);
   const cartCount = Array.isArray(cart) ? cart.length : 0;
 
   const handleAddToCart = () => {
@@ -157,6 +169,68 @@ export default function ProductDetails() {
       vendeurId: getVendorId(product),
     });
     toast.success(`${product.nom} ajouté au panier !`);
+  };
+
+  // Logique payante : vérifie le solde (500 F requis pour l'admin), le déduit ou redirige vers /upload-recu
+  const handleGetContact = async () => {
+    if (!currentUser) {
+      toast.info("Veuillez vous connecter pour obtenir le contact.");
+      navigate("/login-marketplace");
+      return;
+    }
+
+    const clientUid = currentUser.uid;
+    setIsProcessingPayment(true);
+
+    try {
+      const clientRef = doc(db, "users", clientUid);
+      const clientSnap = await getDoc(clientRef);
+
+      if (!clientSnap.exists()) {
+        toast.error("Profil client introuvable.");
+        setIsProcessingPayment(false);
+        return;
+      }
+
+      const clientData = clientSnap.data();
+      const currentSolde = Number(clientData.solde || clientData.jetons || 0);
+      const COST = 500;
+
+      if (currentSolde < COST) {
+        toast.error(`Solde insuffisant (${currentSolde} F). Veuillez recharger votre solde.`);
+        // Redirection vers la page de rechargement/paiement de l'application (/upload-recu)[cite: 13]
+        setTimeout(() => {
+          navigate("/upload-recu");
+        }, 1500);
+        setIsProcessingPayment(false);
+        return;
+      }
+
+      // Déduction de 500 F du solde Firestore pour l'application/admin
+      const newSolde = currentSolde - COST;
+      await updateDoc(clientRef, {
+        solde: newSolde,
+        updatedAt: serverTimestamp(),
+      });
+
+      toast.success("Paiement de 500 F validé ! Numéro débloqué.");
+      setShowVendorPhone(true);
+    } catch (err) {
+      console.error("Erreur lors de la transaction :", err);
+      toast.error("Erreur lors du traitement. Veuillez réessayer.");
+    } finally {
+      setIsProcessingPayment(false);
+    }
+  };
+
+  const handleOpenVendorWhatsApp = () => {
+    const phoneToCall = vendor?.telephone || product?.telephone;
+    if (!phoneToCall) {
+      toast.error("Numéro du vendeur indisponible.");
+      return;
+    }
+    const msg = encodeURIComponent(`Bonjour, je suis intéressé(e) par votre annonce "${product.nom}" vue sur Mambo.`);
+    window.open(`https://wa.me/225${phoneToCall}?text=${msg}`, "_blank");
   };
 
   if (loading) {
@@ -193,14 +267,16 @@ export default function ProductDetails() {
           <ChevronLeft size={22} color="#1e293b" />
         </button>
         <h1 className="header-center-title">Détails</h1>
-        <button type="button" className="cart-circle-btn" style={{ position: "relative" }} onClick={() => navigate("/cart")} aria-label="Panier">
-          <ShoppingCart size={18} color="#1e293b" />
-          {cartCount > 0 && (
-            <span style={{ position: "absolute", top: 4, right: 4, background: "#ef4444", color: "#fff", fontSize: 9, fontWeight: 900, borderRadius: 99, minWidth: 16, height: 16, display: "flex", alignItems: "center", justifyContent: "center" }}>
-              {cartCount}
-            </span>
-          )}
-        </button>
+        {!isDirectContactType && (
+          <button type="button" className="cart-circle-btn" style={{ position: "relative" }} onClick={() => navigate("/cart")} aria-label="Panier">
+            <ShoppingCart size={18} color="#1e293b" />
+            {cartCount > 0 && (
+              <span style={{ position: "absolute", top: 4, right: 4, background: "#ef4444", color: "#fff", fontSize: 9, fontWeight: 900, borderRadius: 99, minWidth: 16, height: 16, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                {cartCount}
+              </span>
+            )}
+          </button>
+        )}
       </header>
 
       <div className="details-container">
@@ -249,22 +325,12 @@ export default function ProductDetails() {
                 {Number(product.prix || 0).toLocaleString()} F
               </span>
             )}
-            {product.unite && String(product.unite).trim() && String(product.unite).toLowerCase() !== "n/a" && String(product.unite).toLowerCase() !== "pièce" && (
-              <span style={{ fontSize: 14, color: "#64748b", fontWeight: 600 }}>
-                / {product.unite}
-              </span>
-            )}
           </div>
 
-          {product.stock !== undefined && Number(product.stock) <= 0 && (
-            <span className="stock-alert">Rupture de stock</span>
-          )}
-
-          {/* Vendeur */}
           {(vendor || product.nomBoutique) && (
             <div
               className="vendor-strip-premium"
-              onClick={() => vendorId && navigate(`/store/${vendorId}`)}
+              onClick={() => vendorId && !isDirectContactType && navigate(`/store/${vendorId}`)}
               role="button"
               tabIndex={0}
             >
@@ -278,14 +344,13 @@ export default function ProductDetails() {
               <div className="v-info">
                 <span className="v-name">{vendor?.nom || product.nomBoutique || "Boutique Mambo"}</span>
                 <span className="v-badge">
-                  <ShieldCheck size={12} /> Vendeur Mambo
+                  <ShieldCheck size={12} /> {isDirectContactType ? "Annonceur Vérifié" : "Vendeur Mambo"}
                 </span>
               </div>
-              <ChevronRight size={18} color="#94a3b8" />
             </div>
           )}
 
-          {/* Fiche technique dynamique selon l'activité */}
+          {/* Fiche technique dynamique */}
           {(() => {
             const t = productType;
             const specs = product.detailsSpecifiques || {};
@@ -298,13 +363,14 @@ export default function ProductDetails() {
               if (product.conditionnement) rows.push(["Conditionnement", product.conditionnement]);
               if (product.unite) rows.push(["Unité", product.unite]);
             } else if (t === "vehicule") {
-              [["marque_auto","Marque"],["modele_annee","Modèle"],["boite","Boîte"],["energie","Carburant"],["kilometrage","Km"],["etat_auto","État"]].forEach(([k,l]) => {
+              [["marque_auto","Marque"],["modele_annee","Modèle"],["boite","Boîte"],["energie","Carburant"],["kilometrage","Km"],["etat_auto","État"],["annee","Année"]].forEach(([k,l]) => {
                 const v = specs[k] || product[k];
                 if (v) rows.push([l, String(v)]);
               });
             } else if (t === "immobilier") {
-              [["type_immo","Bien"],["transaction","Contrat"],["pieces","Pièces"],["surface","Surface m²"],["localisation","Quartier"]].forEach(([k,l]) => {
-                if (specs[k]) rows.push([l, String(specs[k])]);
+              [["type_immo","Bien"],["transaction","Contrat"],["pieces","Pièces"],["surface","Surface m²"],["localisation","Quartier"],["localisationBien","Localisation"]].forEach(([k,l]) => {
+                const v = specs[k] || product[k];
+                if (v) rows.push([l, String(v)]);
               });
             } else if (t === "resto_fastfood") {
               [["tempsPrep","Préparation"],["portion","Portion"],["epice","Épices"],["ingredients","Ingrédients"]].forEach(([k,l]) => {
@@ -343,7 +409,6 @@ export default function ProductDetails() {
             </div>
           )}
 
-          {/* Suggestions */}
           {suggestions.length > 0 && (
             <div className="suggestions-section-v4">
               <div className="suggestion-header">
@@ -372,20 +437,51 @@ export default function ProductDetails() {
         </section>
       </div>
 
+      {/* Footer d'action fixe */}
       <div className="action-footer-fixed">
         <div className="action-price-summary">
-          <small>Total</small>
+          <small>{isDirectContactType ? "Prix demandé" : "Total"}</small>
           <strong>{Number(currentPrice || 0).toLocaleString()} F</strong>
         </div>
-        <button
-          type="button"
-          className="buy-now-btn"
-          onClick={handleAddToCart}
-          disabled={product.stock !== undefined && Number(product.stock) <= 0}
-        >
-          <ShoppingCart size={18} />
-          Ajouter au panier
-        </button>
+
+        {isDirectContactType ? (
+          showVendorPhone ? (
+            <button
+              type="button"
+              className="buy-now-btn"
+              style={{ background: "#25D366" }}
+              onClick={handleOpenVendorWhatsApp}
+            >
+              <PhoneCall size={18} />
+              Contacter : {vendor?.telephone || product?.telephone || "Disponible"}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="buy-now-btn"
+              style={{ background: "#7c3aed" }}
+              onClick={handleGetContact}
+              disabled={isProcessingPayment}
+            >
+              {isProcessingPayment ? (
+                <Loader2 className="animate-spin" size={18} />
+              ) : (
+                <CreditCard size={18} />
+              )}
+              Obtenir le contact (500 F)
+            </button>
+          )
+        ) : (
+          <button
+            type="button"
+            className="buy-now-btn"
+            onClick={handleAddToCart}
+            disabled={product.stock !== undefined && Number(product.stock) <= 0}
+          >
+            <ShoppingCart size={18} />
+            Ajouter au panier
+          </button>
+        )}
       </div>
     </div>
   );

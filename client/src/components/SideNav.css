@@ -14,7 +14,7 @@
   left: -285px; /* Totalement caché */
   width: 280px;
   height: 100dvh;
-  background: #ffffff;
+  background: #ffffff52;
   z-index: 10000; /* Toujours au premier plan */
   box-shadow: 5px 0 25px rgba(0,0,0,0.15);
   transition: left 0.4s cubic-bezier(0.16, 1, 0.3, 1);
@@ -28,7 +28,7 @@
 
 /* --- HEADER : PROFIL UTILISATEUR --- */
 .sidenav-header {
-  background: #000000; /* Look premium Noir */
+  background: #00000094; /* Look premium Noir */
   padding: 40px 20px 25px;
   position: relative;
   color: white;

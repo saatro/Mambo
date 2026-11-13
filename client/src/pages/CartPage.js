@@ -18,7 +18,7 @@ import {
   Loader2,
   Store
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -76,13 +76,16 @@ export default function CartPage() {
   const [showWaveModal, setShowWaveModal] = useState(false);
   const [activeTab, setActiveTab] = useState('link');
   const [currentOrderDocIds, setCurrentOrderDocIds] = useState([]);
-  const [paymentMode, setPaymentMode] = useState('geniuspay'); // 'geniuspay' | 'wave'
-  const [isGeniusLoading, setIsGeniusLoading] = useState(false);
 
   // Filtrage ou mode multi-boutique
   const [selectedVendorId, setSelectedVendorId] = useState('ALL'); 
   const [vendorsStatusMap, setVendorsStatusMap] = useState({});
   const [loadingVendors, setLoadingVendors] = useState(false);
+
+  // Commandes déjà créées (réutilisées si le paiement échoue et que l'utilisateur réessaie : évite les doublons)
+  const pendingOrdersRef = useRef({ key: null, docIds: [], totalAmount: 0 });
+  // Articles liés aux commandes en cours de paiement (pour ne retirer du panier que ceux-là)
+  const payingItemsRef = useRef([]);
 
   // COD
   const [payOnDelivery, setPayOnDelivery] = useState(false);
@@ -176,7 +179,7 @@ export default function CartPage() {
     return vendorsInCart.filter(v => v.id === selectedVendorId);
   }, [vendorsInCart, selectedVendorId]);
 
-  // Correction : Un vendeur actif est autorisé s'il est actif et (vérifié OU certifié avec doc fournie OU en attente admin)
+  // Un vendeur actif est autorisé s'il est actif et (vérifié OU certifié avec doc fournie OU en attente admin)
   const allVendorsAllowed = useMemo(() => {
     if (loadingVendors || activeVendorsList.length === 0) return false;
     return activeVendorsList.every(v => {
@@ -276,38 +279,57 @@ export default function CartPage() {
     };
   };
 
+  // Retire du panier uniquement les articles des boutiques payées (les autres boutiques restent)
+  const removePaidItemsFromCart = (items) => {
+    const itemsToRemove = Array.isArray(items) ? items : [];
+    if (itemsToRemove.length >= cart.length && typeof clearCart === 'function') {
+      clearCart();
+      return;
+    }
+    itemsToRemove.forEach((it) => removeFromCart(it));
+  };
+
   useEffect(() => {
-    if (currentOrderDocIds.length === 0) return;
+    if (currentOrderDocIds.length === 0) return undefined;
+
+    const paidIds = new Set();
+    let done = false;
+    const paidStatuses = [
+      "en_attente_coursier",
+      "paye",
+      "paye_ia_valide",
+      "paye_api_valide",
+      "payment_validated",
+    ];
 
     const unsubs = currentOrderDocIds.map(docId => {
       return onSnapshot(doc(db, "orders", docId), (docSnap) => {
-        if (docSnap.exists()) {
-          const orderData = docSnap.data();
-          const paidStatuses = [
-            "en_attente_coursier",
-            "paye",
-            "paye_ia_valide",
-            "paye_api_valide",
-            "payment_validated",
-          ];
-          if (
-            paidStatuses.includes(orderData.status) ||
-            orderData.paymentStatus === "payment_validated"
-          ) {
-            setIsProcessing(false);
-            setShowWaveModal(false);
-            setIsGeniusLoading(false);
-            if (typeof confetti === 'function') confetti({ particleCount: 150, spread: 70 });
-            if (typeof clearCart === 'function') clearCart();
-            toast.success("Paiement validé ! Vos commandes ont été transmises aux vendeurs.");
-            navigate('/client-home');
-          }
+        if (!docSnap.exists() || done) return;
+        const orderData = docSnap.data();
+        if (
+          paidStatuses.includes(orderData.status) ||
+          orderData.paymentStatus === "payment_validated"
+        ) {
+          paidIds.add(docId);
+        }
+        // Succès seulement quand TOUTES les commandes du paiement sont validées
+        if (paidIds.size === currentOrderDocIds.length) {
+          done = true;
+          setIsProcessing(false);
+          setShowWaveModal(false);
+          if (typeof confetti === 'function') confetti({ particleCount: 150, spread: 70 });
+          removePaidItemsFromCart(payingItemsRef.current);
+          payingItemsRef.current = [];
+          pendingOrdersRef.current = { key: null, docIds: [], totalAmount: 0 };
+          toast.success("Paiement validé ! Vos commandes ont été transmises aux vendeurs.");
+          navigate('/client-home');
         }
       });
     });
 
     return () => unsubs.forEach(unsub => unsub());
-  }, [currentOrderDocIds, navigate, clearCart]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentOrderDocIds, navigate]);
 
   const ensureDeliveryInfo = () => {
     if (!deliveryAddress.trim()) {
@@ -328,8 +350,6 @@ export default function CartPage() {
     }
     return true;
   };
-
-  const API_BASE = "https://mambo-livraison-service-web.onrender.com";
 
   const createPendingOrders = async () => {
     const recipient = buildRecipientFields();
@@ -352,8 +372,8 @@ export default function CartPage() {
         groupId: activeVendorsList.length > 1 ? multiGroupId : null,
         amount: vendorGroup.total,
         status: determineInitialStatus(orderType, { payOnDelivery: false }),
-        paymentStatus: paymentMode === "geniuspay" ? "pending_geniuspay" : "pending_wave",
-        paymentMethod: paymentMode === "geniuspay" ? "geniuspay_api" : "wave_receipt",
+        paymentStatus: "pending_wave",
+        paymentMethod: "wave_receipt",
         userId: user.uid,
         clientId: user.uid,
         createdAt: serverTimestamp(),
@@ -381,50 +401,6 @@ export default function CartPage() {
     return { createdDocIds, totalAmount, recipient };
   };
 
-  const launchGeniusPay = async (orderDocId, amount, customerPhone, customerName) => {
-    const token = await auth.currentUser.getIdToken();
-    const res = await fetch(`${API_BASE}/api/payment/geniuspay`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        amount: Number(amount),
-        customerPhone: String(customerPhone).replace(/\s/g, ""),
-        customerName: customerName || "Client Mambo",
-        orderId: orderDocId,
-        paymentType: "order",
-      }),
-    });
-
-    const textResponse = await res.text();
-    let data;
-    try {
-      data = JSON.parse(textResponse);
-    } catch {
-      console.error("[GeniusPay] Réponse non-JSON:", textResponse.substring(0, 300));
-      throw new Error("Le serveur de paiement est indisponible ou en cours de démarrage. Réessayez dans 30 secondes.");
-    }
-
-    if (!res.ok || !data.success) {
-      const raw = data?.error ?? data?.message ?? data;
-      const msg = typeof raw === "string" ? raw : "Impossible de générer le lien GeniusPay.";
-      throw new Error(msg);
-    }
-
-    const paymentUrl = data.paymentUrl;
-    if (!paymentUrl) {
-      throw new Error("Lien de paiement GeniusPay manquant dans la réponse.");
-    }
-
-    const win = window.open(paymentUrl, "_blank", "noopener,noreferrer");
-    if (!win || win.closed || typeof win.closed === "undefined") {
-      toast.warning("Autorisez les pop-ups pour ouvrir GeniusPay.");
-    }
-    return paymentUrl;
-  };
-
   const handleInitiateOnlinePayment = async () => {
     if (!user || filteredCart.length === 0) return;
     if (!ensureDeliveryInfo()) return;
@@ -433,35 +409,35 @@ export default function CartPage() {
     setIsProcessing(true);
 
     try {
-      const { createdDocIds, totalAmount, recipient } = await createPendingOrders();
-      setCurrentOrderDocIds(createdDocIds);
+      // Réutilise les commandes déjà créées si rien n'a changé (évite les doublons après un échec)
+      const key = [
+        "wave",
+        deliveryName.trim(),
+        deliveryPhone.trim(),
+        deliveryAddress.trim(),
+        activeVendorsList.map((v) => `${v.id}:${v.total}:${v.items.length}`).join(","),
+      ].join("|");
 
-      if (paymentMode === "geniuspay") {
-        setIsGeniusLoading(true);
-        const phone =
-          recipient.telephoneClient ||
-          deliveryPhone.trim() ||
-          userProfile?.telephone ||
-          userProfile?.phone ||
-          user?.phoneNumber ||
-          "";
-        const name =
-          recipient.clientName ||
-          userProfile?.nomComplet ||
-          user.displayName ||
-          "Client Mambo";
-
-        await launchGeniusPay(createdDocIds[0], totalAmount, phone, name);
-        toast.info("Lien GeniusPay ouvert. Finalisez le paiement. Validation automatique dès confirmation.");
-        setShowWaveModal(false);
+      let createdDocIds;
+      let totalAmount;
+      if (pendingOrdersRef.current.key === key && pendingOrdersRef.current.docIds.length > 0) {
+        createdDocIds = pendingOrdersRef.current.docIds;
+        totalAmount = pendingOrdersRef.current.totalAmount;
       } else {
-        setShowWaveModal(true);
+        const created = await createPendingOrders();
+        createdDocIds = created.createdDocIds;
+        totalAmount = created.totalAmount;
+        pendingOrdersRef.current = { key, docIds: createdDocIds, totalAmount };
       }
+
+      payingItemsRef.current = activeVendorsList.flatMap((v) => v.items);
+      setCurrentOrderDocIds(createdDocIds);
+      setShowWaveModal(true);
+      return totalAmount;
     } catch (e) {
       console.error(e);
       toast.error(e.message || "Erreur lors de l'initialisation de la commande.");
       setIsProcessing(false);
-      setIsGeniusLoading(false);
     }
   };
 
@@ -528,7 +504,7 @@ export default function CartPage() {
           : "Commande enregistrée ! Le vendeur prépare votre colis."
       );
 
-      if (typeof clearCart === 'function') clearCart();
+      removePaidItemsFromCart(activeVendorsList.flatMap((v) => v.items));
       navigate('/client-home');
     } catch (e) {
       console.error(e);
@@ -737,7 +713,6 @@ export default function CartPage() {
                 <div className="total-amount" style={{ fontSize: '18px', fontWeight: '900', color: '#0f172a' }}>{total.toLocaleString()} F CFA</div>
               </div>
 
-              {/* CORRECTION DE L'AFFICHAGE DU PAIEMENT À LA LIVRAISON SELON LA DOCUMENTATION DU COMMERCE */}
               {forceCodOnly ? (
                 <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '12px', padding: '10px 12px', marginBottom: '8px' }}>
                   <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: '700', color: '#c2410c', cursor: 'default' }}>
@@ -752,63 +727,22 @@ export default function CartPage() {
                 </div>
               ) : (
                 allVendorsAllowed && (
-                  <>
-                    <label className="cod-checkbox" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', fontSize: '12px', fontWeight: '600', color: '#334155', cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={payOnDelivery}
-                        onChange={(e) => setPayOnDelivery(e.target.checked)}
-                        style={{ width: '16px', height: '16px', accentColor: '#0284c7' }}
-                      />
-                      <span>Payer à la livraison (COD)</span>
-                    </label>
-
-                    {!payOnDelivery && (
-                      <div style={{ display: 'flex', gap: '6px', marginBottom: '10px' }}>
-                        <button
-                          type="button"
-                          onClick={() => setPaymentMode('geniuspay')}
-                          style={{
-                            flex: 1,
-                            padding: '8px 6px',
-                            borderRadius: '10px',
-                            border: paymentMode === 'geniuspay' ? '2px solid #0284c7' : '1px solid #e2e8f0',
-                            background: paymentMode === 'geniuspay' ? '#e0f2fe' : '#f8fafc',
-                            color: paymentMode === 'geniuspay' ? '#0369a1' : '#64748b',
-                            fontWeight: 800,
-                            fontSize: '11px',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          GeniusPay (auto)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPaymentMode('wave')}
-                          style={{
-                            flex: 1,
-                            padding: '8px 6px',
-                            borderRadius: '10px',
-                            border: paymentMode === 'wave' ? '2px solid #0284c7' : '1px solid #e2e8f0',
-                            background: paymentMode === 'wave' ? '#e0f2fe' : '#f8fafc',
-                            color: paymentMode === 'wave' ? '#0369a1' : '#64748b',
-                            fontWeight: 800,
-                            fontSize: '11px',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          Wave (reçu)
-                        </button>
-                      </div>
-                    )}
-                  </>
+                  <label className="cod-checkbox" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', fontSize: '12px', fontWeight: '600', color: '#334155', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={payOnDelivery}
+                      onChange={(e) => setPayOnDelivery(e.target.checked)}
+                      style={{ width: '16px', height: '16px', accentColor: '#0284c7' }}
+                    />
+                    <span>Payer à la livraison (COD)</span>
+                  </label>
                 )
               )}
 
               <button
                 className={`checkout-btn-main ${!canCheckout ? 'disabled-btn' : ''}`}
                 onClick={(forceCodOnly || payOnDelivery) ? handleCashOnDelivery : handleInitiateOnlinePayment}
-                disabled={isProcessing || isGeniusLoading || !canCheckout}
+                disabled={isProcessing || !canCheckout}
                 style={{
                   width: '100%',
                   padding: '12px',
@@ -825,11 +759,7 @@ export default function CartPage() {
                     ? 'BOUTIQUE INDISPONIBLE'
                     : (forceCodOnly || payOnDelivery)
                       ? `VALIDER LA COMMANDE (${activeVendorsList.length} BOUTIQUE${activeVendorsList.length > 1 ? 'S' : ''})`
-                      : isGeniusLoading
-                        ? 'OUVERTURE GENIUSPAY...'
-                        : paymentMode === 'geniuspay'
-                          ? `PAYER AVEC GENIUSPAY (${total.toLocaleString()} F)`
-                          : `PAYER PAR WAVE (${total.toLocaleString()} F)`
+                      : `PAYER PAR WAVE (${total.toLocaleString()} F)`
                 }
               </button>
 
@@ -850,7 +780,7 @@ export default function CartPage() {
             <div className="modal-header-brand">
               <div className="modal-header-left">
                 <ShieldCheck className="text-sky-400 shrink-0" size={18} />
-                <span className="main-title text-[10px] tracking-wider text-slate-300 font-bold uppercase truncate">WAVE — ALTERNATIVE (REÇU)</span>
+                <span className="main-title text-[10px] tracking-wider text-slate-300 font-bold uppercase truncate">WAVE — PAIEMENT PAR REÇU</span>
               </div>
               <div className="modal-header-right">
                 <span className="text-xs font-black text-sky-400 whitespace-nowrap">{total.toLocaleString()} F CFA</span>

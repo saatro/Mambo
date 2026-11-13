@@ -1,19 +1,35 @@
-import React, { useEffect, useMemo, useState, useCallback } from "react";
+// src/pages/ClientHome.js (Partie 1)
+import React, { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { collection, onSnapshot, query, where, doc, updateDoc, serverTimestamp } from "firebase/firestore";
-import L from "leaflet";
-import { MapContainer, Marker, Polyline, TileLayer, useMap, Popup } from "react-leaflet";
-import "leaflet/dist/leaflet.css";
+import { 
+  collection, 
+  onSnapshot, 
+  query, 
+  where, 
+  doc, 
+  updateDoc, 
+  serverTimestamp, 
+  getDocs,
+  limit
+} from "firebase/firestore";
 import {
-  X, Menu, Target, Route, Search, MapPin, Banknote, User, Phone, CheckCircle2, Truck, Clock
+  X, Target, Route, Search, MapPin, Banknote, User, Phone, CheckCircle2, Truck, Clock,
+  Maximize2, Minimize2, Loader2, Plus
 } from "lucide-react";
+import { onAuthStateChanged } from "firebase/auth";
 import { auth, db } from "../firebase";
+import { getDriverMarkerIcon } from "../utils/driverIcons";
 import { toast } from "react-toastify";
 import "./ClientHome.css";
 import SideNav from "../components/SideNav";
+import { useCart } from "../Context/CartContext";
 import "../components/SideMenu.css";
 
+// --- COMPOSANT 3D ---
+import Map3D from "../components/Map3D/Map3D";
+
 // --- ASSETS ---
+import boutonMarcheImg from "../assets/bouton-marche.png";
 import motoImg from "../assets/moto-3d.png";
 import motoChapImg from "../assets/moto-chap.png";
 import motoNoStressImg from "../assets/moto-nostress.png";
@@ -25,12 +41,6 @@ import taxiEcoImg from "../assets/taxi-eco.png";
 import taxiArrangementImg from "../assets/taxi-arrangement.png";
 import courseVtcIcon from "../assets/courseVtc.png";
 import livraisonMotoIcon from "../assets/livraisonMoto.png";
-import courseMapIcon from "../assets/courseDriverImg.png";
-import motoMarkerImg from "../assets/marker-livreur.png";
-import suvMapIcon from "../assets/suvDriver.png";
-import ecoMapIcon from "../assets/ecoDriver.png";
-import taxiEcoMapIcon from "../assets/taxiDriver.png";
-import taxiConfortMapIcon from "../assets/taxiConfortDriver.png";
 
 // Assets Rural
 import imgSaloni from "../assets/saloni.png";
@@ -49,7 +59,7 @@ import jacquevilleIllustration from "../assets/jacqueville-illustration.jpg";
 
 const CONFIG = {
   DEFAULT_CENTER: [5.348, -4.03],
-  DEFAULT_ZOOM: 13,
+  DEFAULT_ZOOM: 14,
   SUGGESTION_MIN_CHARS: 3,
   DEBOUNCE_DELAY: 450,
   GEOLOCATION_OPTIONS: { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
@@ -69,15 +79,9 @@ const SECTORS_CONFIG = {
 
 function extractDriverCoords(d) {
   if (!d) return null;
-  if (d.location?.lat != null && d.location?.lng != null) {
-    return [Number(d.location.lat), Number(d.location.lng)];
-  }
-  if (d.lat != null && d.lng != null) {
-    return [Number(d.lat), Number(d.lng)];
-  }
-  if (d.latitude != null && d.longitude != null) {
-    return [Number(d.latitude), Number(d.longitude)];
-  }
+  if (d.location?.lat != null && d.location?.lng != null) return [Number(d.location.lat), Number(d.location.lng)];
+  if (d.lat != null && d.lng != null) return [Number(d.lat), Number(d.lng)];
+  if (d.latitude != null && d.longitude != null) return [Number(d.latitude), Number(d.longitude)];
   return null;
 }
 
@@ -112,218 +116,60 @@ function generateElegantCurveRoute(p1, p2) {
   return points;
 }
 
-function estimateDriverEtaMin(userPos, driverCoords) {
-  if (!userPos || !driverCoords) return null;
-  const km = calculateHaversineDistance(userPos[0], userPos[1], driverCoords[0], driverCoords[1]);
-  if (!Number.isFinite(km)) return null;
-  return Math.max(1, Math.ceil((km / 22) * 60));
-}
-
-const getDriverIcon = (driver, etaMin = null) => {
-  const vehicleType = (driver?.typeVehicule || driver?.vehicleType || "").toLowerCase().trim();
-  const mode = (driver?.modeVtc || "").toLowerCase().trim();
-  
-  let imgSrc = courseMapIcon;
-  if (vehicleType === "moto") imgSrc = motoMarkerImg;
-  else if (vehicleType === "pieton" || vehicleType === "taxieco" || mode.includes("piéton") || mode.includes("pieton")) {
-    imgSrc = taxiEcoImg; // Utilise l'icône piéton/taxi-éco existante
-  } else if (vehicleType === "bicyclette" || vehicleType === "taxiconfort" || mode.includes("bicyclette")) {
-    imgSrc = taxiConfortImg; // Utilise l'icône bicyclette existante
-  } else if (vehicleType === "vtc") {
-    if (mode.includes("suv")) imgSrc = suvMapIcon;
-    else if (mode.includes("eco")) imgSrc = ecoMapIcon;
-  } else if (vehicleType === "taxi") {
-    imgSrc = mode.includes("confort") ? taxiConfortMapIcon : taxiEcoMapIcon;
+function hasWebGL() {
+  try {
+    const canvas = document.createElement("canvas");
+    return !!(window.WebGLRenderingContext && (canvas.getContext("webgl") || canvas.getContext("experimental-webgl")));
+  } catch (e) {
+    return false;
   }
-
-  const timeLabel = etaMin != null ? `~${etaMin} min` : "";
-  const badgeHtml = timeLabel
-    ? `<div style="
-          margin-top:2px;
-          background:#0f172a;
-          color:#fff;
-          font-size:9px;
-          font-weight:800;
-          font-family:system-ui,-apple-system,sans-serif;
-          padding:2px 6px;
-          border-radius:8px;
-          white-space:nowrap;
-          box-shadow:0 2px 6px rgba(0,0,0,0.3);
-          letter-spacing:0.2px;
-          line-height:1.2;
-          border:1.5px solid #10b981;
-        ">${timeLabel}</div>`
-    : "";
-
-  return L.divIcon({
-    html: `
-      <div style="
-        display:flex;
-        flex-direction:column;
-        align-items:center;
-        width:56px;
-        pointer-events:none;
-      ">
-        <div class="pulse-driver" style="width:40px;height:40px;display:flex;align-items:center;justify-content:center;">
-          <img src="${imgSrc}" class="driver-img-marker" style="width:36px;height:36px;object-fit:contain;" />
-        </div>
-        ${badgeHtml}
-      </div>
-    `,
-    iconSize: [56, etaMin != null ? 62 : 40],
-    iconAnchor: [28, 20],
-    className: "custom-leaflet-icon"
-  });
-};
-
-const clientIcon = L.divIcon({
-  html: `
-    <div style="position:relative;width:20px;height:20px;display:flex;align-items:center;justify-content:center;">
-      <div style="width:14px;height:14px;background:#3b82f6;border:3px solid white;border-radius:50%;box-shadow:0 2px 8px rgba(59,130,246,0.6);position:relative;z-index:2;"></div>
-      <div style="position:absolute;width:30px;height:30px;background:rgba(59,130,246,0.25);border-radius:50%;animation:clientPulse 2s ease-out infinite;"></div>
-    </div>
-    <style>@keyframes clientPulse { 0% { transform:scale(0.5); opacity:1; } 100% { transform:scale(2); opacity:0; } }</style>
-  `,
-  iconSize: [20, 20], iconAnchor: [10, 10], className: "custom-leaflet-icon"
-});
-
-function createDestinationIcon(timeLabel) {
-  const badgeHtml = timeLabel
-    ? `<div style="
-          margin-top:4px;
-          background:#0f172a;
-          color:#fff;
-          font-size:10px;
-          font-weight:800;
-          font-family:system-ui,-apple-system,sans-serif;
-          padding:3px 8px;
-          border-radius:10px;
-          white-space:nowrap;
-          box-shadow:0 2px 8px rgba(0,0,0,0.25);
-          letter-spacing:0.2px;
-          line-height:1.2;
-        ">${timeLabel}</div>`
-    : "";
-
-  return L.divIcon({
-    html: `
-      <div style="
-        display:flex;
-        flex-direction:column;
-        align-items:center;
-        width:64px;
-        pointer-events:none;
-      ">
-        <div style="
-          position:relative;
-          width:40px;
-          height:48px;
-          display:flex;
-          flex-direction:column;
-          align-items:center;
-        ">
-          <div style="
-            width:38px;
-            height:38px;
-            border-radius:50%;
-            background:linear-gradient(145deg,#ff6a2b 0%,#e11d48 100%);
-            border:3px solid #fff;
-            box-shadow:0 4px 14px rgba(225,29,72,0.45);
-            display:flex;
-            align-items:center;
-            justify-content:center;
-            z-index:2;
-          ">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M5 21V3" stroke="white" stroke-width="2.4" stroke-linecap="round"/>
-              <path d="M5 4h12l-3 4 3 4H5" fill="white"/>
-            </svg>
-          </div>
-          <div style="
-            width:0;height:0;
-            border-left:7px solid transparent;
-            border-right:7px solid transparent;
-            border-top:10px solid #e11d48;
-            margin-top:-2px;
-            filter:drop-shadow(0 2px 2px rgba(0,0,0,0.15));
-          "></div>
-        </div>
-        ${badgeHtml}
-      </div>
-    `,
-    iconSize: [64, 78],
-    iconAnchor: [32, 58],
-    className: "custom-leaflet-icon",
-  });
 }
 
-function MapEffect({ a, b, routePoints, recenterPos }) {
-  const map = useMap();
+const MAP_BTN_GAP = 12;
+
+function normalizeProduct(p) {
+  const photos = Array.isArray(p.photos) ? p.photos : [];
+  const images = Array.isArray(p.images) ? p.images : [];
+  return {
+    id: p.id,
+    raw: p,
+    name: p.nom || p.name || p.title || "Produit",
+    price: Number(p.prix ?? p.price ?? 0) || 0,
+    image: p.image || p.imageUrl || p.photo || photos[0] || images[0] || "",
+    boutique: p.nomBoutique || p.boutique || p.enseigne || "",
+    vendorId: p.vendeurId || p.vendorId || p.sellerId || p.userId || "default",
+  };
+}
+
+function useElementHeight(ref, fallback, trigger) {
+  const [height, setHeight] = useState(fallback);
   useEffect(() => {
-    if (!map) return;
-    const h = typeof window !== "undefined" ? window.innerHeight : 700;
-    const bottomPad = Math.max(300, Math.round(h * 0.08));
-    const sidePad = 40;
-    const topPad = 130;
-
-    const timer = setTimeout(() => map.invalidateSize({ animate: false }), 150);
-
-    const fitPoints = [];
-    if (Array.isArray(routePoints) && routePoints.length > 1) {
-      routePoints.forEach((p) => {
-        if (Array.isArray(p) && p.length >= 2 && !isNaN(p[0]) && !isNaN(p[1])) fitPoints.push(p);
-      });
+    const el = ref.current;
+    if (!el) return undefined;
+    const update = () => setHeight(Math.round(el.getBoundingClientRect().height));
+    update();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", update);
+      return () => window.removeEventListener("resize", update);
     }
-    if (a && a.length >= 2) fitPoints.push(a);
-    if (b && b.length >= 2) fitPoints.push(b);
-
-    if (fitPoints.length >= 2) {
-      const bounds = L.latLngBounds(fitPoints);
-      map.fitBounds(bounds, {
-        paddingTopLeft: [sidePad, topPad],
-        paddingBottomRight: [sidePad, bottomPad],
-        maxZoom: 15,
-        animate: true,
-      });
-    } else if (recenterPos) {
-      const latOffset = (bottomPad / h) * 0.0008;
-      map.setView([recenterPos[0] - latOffset, recenterPos[1]], 16, { animate: true });
-    } else if (a) {
-      const latOffset = (bottomPad / h) * 0.0008;
-      map.setView([a[0] - latOffset, a[1]], 16, { animate: true });
-    }
-
-    return () => clearTimeout(timer);
-  }, [a, b, routePoints, map, recenterPos]);
-  return null;
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, trigger]);
+  return height;
 }
-
-function estimateNearestWaitMin(userPos, drivers) {
-  if (!userPos || !drivers?.length) return null;
-  let bestKm = Infinity;
-  for (const d of drivers) {
-    const c = extractDriverCoords(d);
-    if (!c) continue;
-    const km = calculateHaversineDistance(userPos[0], userPos[1], c[0], c[1]);
-    if (km < bestKm) bestKm = km;
-  }
-  if (!Number.isFinite(bestKm) || bestKm === Infinity) return null;
-  const min = Math.max(1, Math.ceil((bestKm / 22) * 60));
-  return { min, km: bestKm };
-}
-
-const AnimatedPrice = ({ price }) => {
-  return <span className="animated-price">{price} FCFA</span>;
-};
 
 export default function ClientHome() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [currentUser, setCurrentUser] = useState(null);
+  const [marketProducts, setMarketProducts] = useState([]);
+  const [loadingProducts, setLoadingProducts] = useState(false);
+  const [currentUser] = useState(null);
+  const [authUid, setAuthUid] = useState(() => auth.currentUser?.uid || null);
   const [userData, setUserData] = useState(null);
   const [isSideNavOpen, setIsSideNavOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [unreadCount] = useState(0);
   const [userPos, setUserPos] = useState(null);
   const [recenterRequest, setRecenterRequest] = useState(null);
   const [pickup, setPickup] = useState("Localisation...");
@@ -334,6 +180,24 @@ export default function ClientHome() {
   const [activeFilter, setActiveFilter] = useState("moto");
   const [selectedVehicle, setSelectedVehicle] = useState("MotoNoStress");
   const [onlineDrivers, setOnlineDrivers] = useState([]);
+
+  const [webglOk] = useState(() => hasWebGL());
+
+  const headerRef = useRef(null);
+  const bottomPanelRef = useRef(null);
+
+  const [isMarketOpen, setIsMarketOpen] = useState(false);
+  const [isMarketFullScreen, setIsMarketFullScreen] = useState(false);
+  const [marketTab, setMarketTab] = useState("marche");
+  const [marketQuery, setMarketQuery] = useState("");
+  const cartCtx = useCart() || {};
+  const productsLoadedRef = useRef(false);
+  const touchStartYRef = useRef(null);
+  const suggestTimerRef = useRef(null);
+  const suggestReqRef = useRef(0);
+
+  const headerHeight = useElementHeight(headerRef, 64);
+  const panelHeight = useElementHeight(bottomPanelRef, 320, isMarketOpen);
 
   const [isRuralMode, setIsRuralMode] = useState(false);
   const [currentSectorKey, setCurrentSectorKey] = useState("abidjan");
@@ -360,73 +224,127 @@ export default function ClientHome() {
   const [internalAlert, setInternalAlert] = useState(null);
 
   const configVehicules = useMemo(() => ({
-    MotoNoStress: { base: 1000, km: 0, img: motoNoStressImg, type: "moto", mode: "NoStress/24h", isRural: false, minPrice: 1000 },
-    Moto: { base: 500, km: 170, img: motoImg, type: "moto", mode: "Standard/3h", isRural: false },
-    MotoChap: { base: 500, km: 210, img: motoChapImg, type: "moto", mode: "ChapChap", isRural: false },
-    VtcEco: { base: 2500, km: 500, img: carEcoImg, type: "vtc", mode: "Cargo mini", isRural: false },
-    VtcConfort: { base: 3500, km: 500, img: carConfortImg, type: "vtc", mode: "Cargo", isRural: false },
-    VtcSuv: { base: 4500, km: 600, img: carSuvImg, type: "vtc", mode: "Camion", isRural: false },
-    
+    MotoNoStress: { 
+      base: 1000, 
+      km: 0, 
+      img: motoNoStressImg, 
+      type: "moto", 
+      mode: "NoStress/24h", 
+      isRural: false, 
+      fixedRule: true,      // Active la règle de prix fixe
+      fixedPrice: 1000,     // Fixe le montant à 1000 FCFA
+      minPrice: 1000 
+    },
+    Moto: { base: 400, km: 100, img: motoImg, type: "moto", mode: "Standard/3h", isRural: false },
+    // ... reste des véhicules
+    MotoChap: { base: 700, km: 210, img: motoChapImg, type: "moto", mode: "ChapChap/15 min", isRural: false },
+    VtcEco: { base: 2500, km: 250, img: carEcoImg, type: "vtc", mode: "Cargo mini", isRural: false },
+    VtcConfort: { base: 3500, km: 300, img: carConfortImg, type: "vtc", mode: "Cargo", isRural: false },
+    VtcSuv: { base: 4500, km: 350, img: carSuvImg, type: "vtc", mode: "Camion", isRural: false },
     TaxiEco: { base: 500, km: 0, img: taxiEcoImg, type: "taxi", mode: "Piéton", isRural: false, fixedRule: true, maxDist: 2, fixedPrice: 500 },
     TaxiConfort: { base: 500, km: 0, img: taxiConfortImg, type: "taxi", mode: "Bicyclette", isRural: false, fixedRule: true, maxDist: 4, fixedPrice: 500 },
-
-    TaxiArrangement: { base: 0, km: 0, img: taxiArrangementImg, type: "taxi", mode: "Négociable", isArrangement: true, minPrice: 2000, isRural: false },
-    
+    TaxiArrangement: { base: 1000, km: 250, img: taxiArrangementImg, type: "taxi", mode: "Négociable", isArrangement: true, minPrice: 2000, isRural: false },
     moto: { base: 300, km: 200, img: imgMoto, type: "moto", mode: "Moto", isRural: true },
     saloni: { base: 500, km: 150, img: imgSaloni, type: "vtc", mode: "Saloni", isRural: true },
     antara: { base: 1000, km: 200, img: imgAntara, type: "vtc", mode: "Antara", isRural: true },
     vtc: { base: 500, km: 250, img: imgVtc, type: "vtc", mode: "VTC Rural", isRural: true },
-    
     RuralPieton: { base: 200, km: 0, img: taxiEcoImg, type: "taxi", mode: "Piéton", isRural: true, fixedRule: true, maxDist: 2, fixedPrice: 200 },
     RuralBicyclette: { base: 300, km: 0, img: taxiConfortImg, type: "taxi", mode: "Bicyclette", isRural: true, fixedRule: true, maxDist: 4, fixedPrice: 300 }
   }), []);
 
   const currentSectorData = useMemo(() => {
-    return SECTORS_CONFIG[currentSectorKey] || { name: currentSectorKey.toUpperCase(), img: alepeIllustration, isRural: true, dbRole: "livreur-externe" };
+    return SECTORS_CONFIG[currentSectorKey] || { name: currentSectorKey.toLowerCase(), img: alepeIllustration, isRural: true, dbRole: "livreur-externe" };
   }, [currentSectorKey]);
 
-  // Fonction d'estimation du temps selon le mode sélectionné
   const getEstimatedTimeMinutes = useCallback(() => {
     if (distanceKm <= 0) return null;
     const vId = selectedVehicle;
-    
-    // Si c'est une voiture / VTC (référence ~ 6 min pour une distance standard, ou calculé à ~30 km/h)
-    if (vId.includes("Vtc") || vId === "VtcEco" || vId === "VtcConfort" || vId === "VtcSuv" || vId === "antara" || vId === "saloni") {
-      return Math.max(2, Math.round((distanceKm / 30) * 60)); // ex: ~6 min
-    }
-    // Moto (~ 10 min)
-    if (vId.includes("Moto") || vId === "moto" || vId === "MotoChap" || vId === "MotoNoStress") {
-      return Math.max(3, Math.round((distanceKm / 20) * 60)); // ex: ~10 min
-    }
-    // Bicyclette (~ 15 min)
-    if (vId === "TaxiConfort" || vId === "RuralBicyclette") {
-      return Math.max(4, Math.round((distanceKm / 12) * 60)); // ex: ~15 min
-    }
-    // Piéton (~ 20 min)
-    if (vId === "TaxiEco" || vId === "RuralPieton") {
-      return Math.max(5, Math.round((distanceKm / 5) * 60)); // ex: ~20 min
-    }
-    
+    if (vId.includes("Vtc") || vId === "VtcEco" || vId === "VtcConfort" || vId === "VtcSuv" || vId === "antara" || vId === "saloni") return Math.max(2, Math.round((distanceKm / 30) * 60));
+    if (vId.includes("Moto") || vId === "moto" || vId === "MotoChap" || vId === "MotoNoStress") return Math.max(3, Math.round((distanceKm / 20) * 60));
+    if (vId === "TaxiConfort" || vId === "RuralBicyclette") return Math.max(4, Math.round((distanceKm / 12) * 60));
+    if (vId === "TaxiEco" || vId === "RuralPieton") return Math.max(5, Math.round((distanceKm / 5) * 60));
     return Math.max(3, Math.round((distanceKm / 20) * 60));
   }, [distanceKm, selectedVehicle]);
 
   useEffect(() => {
-    if (!auth.currentUser) return;
-    const q = query(
-      collection(db, "courses"),
-      where("clientId", "==", auth.currentUser.uid),
-      where("status", "in", ["accepted", "arrived_at_pickup", "ready_for_pickup", "in_transit"])
-    );
+    if (!isMarketOpen || productsLoadedRef.current) return;
+    (async () => {
+      setLoadingProducts(true);
+      try {
+        const snap = await getDocs(query(collection(db, "products"), limit(100)));
+        setMarketProducts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        productsLoadedRef.current = true;
+      } catch (err) {
+        console.error("Erreur chargement produits:", err);
+        toast.error("Impossible de charger les produits.");
+      } finally {
+        setLoadingProducts(false);
+      }
+    })();
+  }, [isMarketOpen]);
+
+  const filteredProducts = useMemo(() => {
+    const q = marketQuery.trim().toLowerCase();
+    const list = marketProducts.map(normalizeProduct);
+    if (!q) return list;
+    return list.filter((p) => `${p.name} ${p.boutique}`.toLowerCase().includes(q));
+  }, [marketProducts, marketQuery]);
+
+  const closeMarket = () => {
+    setIsMarketOpen(false);
+    setIsMarketFullScreen(false);
+    setMarketQuery("");
+  };
+
+  const handleAddToCart = (p) => {
+    const addFn = cartCtx.addToCart || cartCtx.addItem;
+    if (typeof addFn !== "function") {
+      toast.info("Ajout au panier indisponible pour le moment.");
+      return;
+    }
+    addFn({
+      ...p.raw,
+      id: p.id,
+      nom: p.name,
+      prix: p.price,
+      image: p.image,
+      imageUrl: p.image,
+      vendorId: p.vendorId,
+      vendeurId: p.vendorId,
+      nomBoutique: p.boutique,
+      quantity: 1,
+    });
+    toast.success(`${p.name} ajouté au panier`);
+  };
+
+  const handleMarketHandleTouchEnd = (e) => {
+    const y0 = touchStartYRef.current;
+    touchStartYRef.current = null;
+    if (y0 == null) return;
+    const dy = e.changedTouches[0].clientY - y0;
+    if (dy < -40) setIsMarketFullScreen(true);
+    else if (dy > 40) {
+      if (isMarketFullScreen) setIsMarketFullScreen(false);
+      else closeMarket();
+    }
+  };
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => setAuthUid(u?.uid || null));
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (!authUid) { setActiveCourse(null); return undefined; }
+    const q = query(collection(db, "courses"), where("clientId", "==", authUid), where("status", "in", ["accepted", "arrived_at_pickup", "ready_for_pickup", "in_transit"]));
     const unsub = onSnapshot(q, (snapshot) => {
       if (!snapshot.empty) {
         const docData = snapshot.docs[0];
         setActiveCourse({ id: docData.id, ...docData.data() });
-      } else {
-        setActiveCourse(null);
-      }
-    });
+      } else setActiveCourse(null);
+    }, (err) => console.warn("Course active:", err));
     return () => unsub();
-  }, []);
+  }, [authUid]);
 
   const getProgressPercentage = (status) => {
     switch (status) {
@@ -441,62 +359,47 @@ export default function ClientHome() {
   const getPrice = useCallback((vId) => {
     const v = configVehicules[vId];
     if (!v) return 0;
-
-    if (v.fixedRule) {
-      return v.fixedPrice || v.base || 500;
-    }
-
-    if (v.isArrangement) {
+    if (v.fixedRule) return v.fixedPrice || v.base || 500;
+    
+    if (v.isArrangement || isRuralMode) {
       if (urbanNegoPrice && parseInt(urbanNegoPrice, 10) > 0) return parseInt(urbanNegoPrice, 10);
-      const ecoVehicleId = vId.includes("Arrangement") ? "TaxiEco" : vId.replace("Nego", "Eco");
-      const ecoVehicle = configVehicules[ecoVehicleId];
-      if (ecoVehicle) {
-        let ecoPrice = ecoVehicle.base;
-        if (distanceKm > 0 && distanceKm < 3) {
-          ecoPrice += distanceKm * 500;
-        } else {
-          ecoPrice += distanceKm * (ecoVehicle.km || 0);
-        }
-        return Math.ceil(ecoPrice / 100) * 100;
+      if (ruralProposedPrices[vId] !== undefined) return ruralProposedPrices[vId];
+      
+      let baseCalc = v.base;
+      if (distanceKm > 0) {
+        baseCalc += distanceKm * (v.km || 200);
       }
-      return v.minPrice || 2000;
+      return Math.ceil(baseCalc / 100) * 100;
     }
 
     let finalPrice = v.base;
-    if (distanceKm > 0 && distanceKm < 5) {
-      let smoothKmPrice = v.km || 0;
-      if (vId === "VtcEco") smoothKmPrice = 200;
-      else if (vId === "VtcConfort") smoothKmPrice = 240;
-      else if (vId === "VtcSuv") smoothKmPrice = 300;
-      else if (vId === "Moto" || vId === "MotoChap" || vId === "moto") smoothKmPrice = 150;
-      finalPrice += distanceKm * smoothKmPrice;
-    } else {
-      finalPrice += distanceKm * (v.km || 0);
+    if (distanceKm > 0) {
+      let kmRate = v.km || 200;
+      if (vId === "VtcEco") kmRate = 250;
+      else if (vId === "VtcConfort") kmRate = 300;
+      else if (vId === "VtcSuv") kmRate = 350;
+      else if (vId === "Moto" || vId === "MotoChap" || vId === "moto") kmRate = 180;
+      finalPrice += distanceKm * kmRate;
     }
     return Math.ceil(finalPrice / 100) * 100;
-  }, [configVehicules, distanceKm, urbanNegoPrice]);
+  }, [configVehicules, distanceKm, urbanNegoPrice, isRuralMode, ruralProposedPrices]);
 
   useEffect(() => {
     if ((selectedVehicle === "TaxiEco" || selectedVehicle === "RuralPieton") && distanceKm > 3) {
       setSelectedVehicle(isRuralMode ? "moto" : "MotoNoStress");
-      toast.info("Distance supérieure à 3 km : le mode Piéton n'est plus disponible (basculement sur la Moto).", { autoClose: 3000 });
+      toast.info("Distance supérieure à 3 km : le mode Piéton n'est plus disponible.", { autoClose: 3000 });
     } else if ((selectedVehicle === "TaxiConfort" || selectedVehicle === "RuralBicyclette") && distanceKm > 5) {
       setSelectedVehicle(isRuralMode ? "moto" : "MotoNoStress");
-      toast.info("Distance supérieure à 5 km : le mode Bicyclette n'est plus disponible (basculement sur la Moto).", { autoClose: 3000 });
+      toast.info("Distance supérieure à 5 km : le mode Bicyclette n'est plus disponible.", { autoClose: 3000 });
     }
   }, [distanceKm, selectedVehicle, isRuralMode]);
 
   useEffect(() => {
     const baseCalculatedPrice = getPrice(selectedVehicle);
     if (isRuralMode) {
-      setRuralProposedPrices(prev => ({
-        ...prev,
-        [selectedVehicle]: prev[selectedVehicle] !== undefined ? prev[selectedVehicle] : baseCalculatedPrice
-      }));
+      setRuralProposedPrices(prev => ({ ...prev, [selectedVehicle]: prev[selectedVehicle] !== undefined ? prev[selectedVehicle] : baseCalculatedPrice }));
     } else if (configVehicules[selectedVehicle]?.isArrangement) {
-      if (!urbanNegoPrice) {
-        setUrbanNegoPrice(baseCalculatedPrice.toString());
-      }
+      if (!urbanNegoPrice) setUrbanNegoPrice(baseCalculatedPrice.toString());
     }
   }, [selectedVehicle, distanceKm, isRuralMode, getPrice, configVehicules, urbanNegoPrice]);
 
@@ -504,315 +407,188 @@ export default function ClientHome() {
     if (isTiersActive) {
       setSelectedVehicle("MotoNoStress");
       setActiveFilter("moto");
-      toast.info("🚀 Mode Tiers activé - Moto NoStress (1000 F) sélectionnée par défaut", { autoClose: 4000 });
-
       const prefilledDest = state?.targetDestination || state?.destination || state?.dropoffAddress;
       if (prefilledDest && !destPos) {
         (async () => {
           try {
-            const suffix = " Côte d'Ivoire";
-            const res = await fetch(
-              `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(prefilledDest + suffix)}`
-            );
+            const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(prefilledDest + " Côte d'Ivoire")}`);
             const data = await res.json();
             if (data?.[0]) {
               setDestPos([parseFloat(data[0].lat), parseFloat(data[0].lon)]);
               setDest(prefilledDest);
             }
-          } catch (e) {
-            console.error("Géocodage destination tiers échoué", e);
-          }
+          } catch (e) { console.error(e); }
         })();
       }
     }
   }, [isTiersActive, state, destPos]);
 
+  // ✅ CORRECTION : Requête élargie pour capter tous les types de livreurs (y compris Antara / livreurs-externes)
   useEffect(() => {
-    let unsubProfile = null;
-    let isMounted = true;
-
-    const unsubAuth = auth.onAuthStateChanged((u) => {
-      if (!isMounted) return;
-      setCurrentUser(u);
-
-      if (unsubProfile) {
-        unsubProfile();
-        unsubProfile = null;
-      }
-
-      if (u) {
-        unsubProfile = onSnapshot(
-          doc(db, "users", u.uid),
-          (s) => {
-            if (!isMounted) return;
-            if (s.exists()) {
-              const data = s.data();
-              setUserData(data);
-              if (!data.contactSaved) {
-                setShowAssistanceModal(true);
-              }
-            }
-          },
-          (err) => console.warn("Profil snapshot:", err?.message || err)
-        );
-      } else {
-        setUserData(null);
-      }
-    });
-
-    return () => {
-      isMounted = false;
-      unsubAuth();
-      if (unsubProfile) unsubProfile();
-    };
-  }, []);
-
-  const handleRegisterAssistance = async () => {
-    const text = encodeURIComponent("Client MAMBO : Enregistrement Assistance");
-    window.open(`https://wa.me/225${ADMIN_PHONE}?text=${text}`, "_blank");
-
-    if (currentUser) {
-      try {
-        await updateDoc(doc(db, "users", currentUser.uid), {
-          contactSaved: true,
-          updatedAt: serverTimestamp(),
-        });
-        setUserData((prev) => (prev ? { ...prev, contactSaved: true } : prev));
-      } catch (err) {
-        console.warn("Erreur mise à jour contactSaved :", err);
-      }
-    }
-    setShowAssistanceModal(false);
-    toast.success("Redirection vers WhatsApp pour enregistrer le contact...");
-  };
-
-  useEffect(() => {
+    if (!authUid) { setOnlineDrivers([]); return undefined; }
     let isMounted = true;
     const q = query(
       collection(db, "users"),
       where("isOnline", "==", true),
-      where("role", "in", ["livreur", "livreur-externe"])
+      where("role", "in", ["livreur", "livreur-externe", "livreur_externe", "livreur-interne"])
     );
 
-    const unsubDrivers = onSnapshot(
-      q,
-      (s) => {
-        if (!isMounted) return;
-        setOnlineDrivers(
-          s.docs
-            .map((d) => ({ id: d.id, ...d.data() }))
-            .filter((d) => extractDriverCoords(d) !== null)
-        );
-      },
-      (err) => console.warn("Drivers snapshot:", err?.message || err)
-    );
+    const unsubDrivers = onSnapshot(q, (snapshot) => {
+      if (!isMounted) return;
+      const driversList = snapshot.docs.map((d) => {
+        const data = d.data();
+        const coords = extractDriverCoords(data);
+        if (!coords || !Number.isFinite(coords[0]) || !Number.isFinite(coords[1])) return null;
+        return {
+          id: d.id,
+          lat: coords[0],
+          lng: coords[1],
+          iconUrl: getDriverMarkerIcon(data.typeVehicule || data.vehicleType, data.modeVtc),
+          rotation: Number(data.rotation) || 0,
+        };
+      }).filter(Boolean);
+      setOnlineDrivers(driversList);
+    }, (err) => console.warn("Livreurs en ligne:", err));
 
     return () => {
       isMounted = false;
       unsubDrivers();
     };
-  }, []);
+  }, [authUid]);
+  // src/pages/ClientHome.js (Partie 2)
+
+  const handleRegisterAssistance = async () => {
+    const text = encodeURIComponent("Client MAMBO : Enregistrement Assistance");
+    window.open(`https://wa.me/225${ADMIN_PHONE}?text=${text}`, "_blank");
+    if (currentUser) {
+      try {
+        await updateDoc(doc(db, "users", currentUser.uid), { contactSaved: true, updatedAt: serverTimestamp() });
+        setUserData((prev) => (prev ? { ...prev, contactSaved: true } : prev));
+      } catch (err) { console.warn(err); }
+    }
+    setShowAssistanceModal(false);
+    toast.success("Redirection vers WhatsApp...");
+  };
 
   const sanitizeKey = (str) => str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
 
   const buildPickupLabel = (addr, displayName) => {
     if (!addr && !displayName) return null;
     const a = addr || {};
-    const road = a.road || a.pedestrian || a.path || a.residential || a.neighbourhood;
-    const area = a.suburb || a.quarter || a.city_district || a.village || a.town;
-    const city = a.city || a.municipality || a.county;
-    const parts = [road, area, city].filter(Boolean);
+    const parts = [a.road || a.pedestrian || a.path || a.residential || a.neighbourhood, a.suburb || a.quarter || a.city_district || a.village || a.town, a.city || a.municipality || a.county].filter(Boolean);
     if (parts.length > 0) {
       const unique = [];
-      for (const p of parts) {
-        if (!unique.some((u) => u.toLowerCase() === p.toLowerCase())) unique.push(p);
-      }
+      for (const p of parts) if (!unique.some((u) => u.toLowerCase() === p.toLowerCase())) unique.push(p);
       return unique.slice(0, 2).join(", ");
     }
-    if (displayName) {
-      return displayName.split(",").slice(0, 2).map((s) => s.trim()).join(", ");
-    }
+    if (displayName) return displayName.split(",").slice(0, 2).map((s) => s.trim()).join(", ");
     return null;
   };
 
   useEffect(() => {
     let cancelled = false;
-
-    navigator.geolocation.getCurrentPosition(
-      async (p) => {
-        const coords = [p.coords.latitude, p.coords.longitude];
-        if (cancelled) return;
-        setUserPos(coords);
-
-        let label = null;
-        let cityKey = "";
-
+    if (!navigator.geolocation) {
+      setInternalAlert({ type: "error", message: "GPS non supporté" });
+      return undefined;
+    }
+    navigator.geolocation.getCurrentPosition(async (p) => {
+      const coords = [p.coords.latitude, p.coords.longitude];
+      if (cancelled) return;
+      setUserPos(coords);
+      let label = null;
+      let cityKey = "";
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${coords[0]}&lon=${coords[1]}&zoom=18&addressdetails=1&accept-language=fr`, { headers: { "Accept-Language": "fr" } });
+        if (res.ok) {
+          const d = await res.json();
+          label = buildPickupLabel(d.address, d.display_name);
+          cityKey = sanitizeKey(d.address?.town || d.address?.village || d.address?.city || d.address?.suburb || "");
+        }
+      } catch (e) { console.warn(e); }
+      if (!label) {
         try {
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${coords[0]}&lon=${coords[1]}&zoom=18&addressdetails=1&accept-language=fr`,
-            { headers: { "Accept-Language": "fr" } }
-          );
-          if (res.ok) {
-            const d = await res.json();
-            label = buildPickupLabel(d.address, d.display_name);
-            cityKey = sanitizeKey(
-              d.address?.town || d.address?.village || d.address?.city || d.address?.suburb || ""
-            );
+          const pr = await fetch(`https://photon.komoot.io/reverse?lat=${coords[0]}&lon=${coords[1]}&lang=fr`);
+          if (pr.ok) {
+            const pd = await pr.json();
+            const feat = pd?.features?.[0];
+            const props = feat?.properties || {};
+            const unique = [];
+            for (const x of [props.name, props.street, props.district, props.city].filter(Boolean)) if (!unique.some((u) => u.toLowerCase() === x.toLowerCase())) unique.push(x);
+            label = unique.slice(0, 2).join(", ") || null;
+            if (!cityKey) cityKey = sanitizeKey(props.city || props.district || "");
           }
-        } catch (e) {
-          console.warn("Nominatim reverse:", e);
-        }
-
-        if (!label) {
-          try {
-            const pr = await fetch(
-              `https://photon.komoot.io/reverse?lat=${coords[0]}&lon=${coords[1]}&lang=fr`
-            );
-            if (pr.ok) {
-              const pd = await pr.json();
-              const feat = pd?.features?.[0];
-              const props = feat?.properties || {};
-              const parts = [props.name, props.street, props.district, props.city]
-                .filter(Boolean);
-              const unique = [];
-              for (const x of parts) {
-                if (!unique.some((u) => u.toLowerCase() === x.toLowerCase())) unique.push(x);
-              }
-              label = unique.slice(0, 2).join(", ") || null;
-              if (!cityKey) cityKey = sanitizeKey(props.city || props.district || "");
-            }
-          } catch (e) {
-            console.warn("Photon reverse:", e);
-          }
-        }
-
-        if (cancelled) return;
-
-        setPickup(label || `GPS ${coords[0].toFixed(4)}, ${coords[1].toFixed(4)}`);
-
-        if (cityKey.includes("memni") || cityKey.includes("alepe")) cityKey = "alepe";
-        else if (cityKey.includes("azaguie")) cityKey = "azaguie";
-        else if (cityKey.includes("abidjan") || cityKey.includes("cocody") || cityKey.includes("yopougon") || cityKey.includes("abobo") || cityKey.includes("marcory") || cityKey.includes("plateau")) {
-          cityKey = "abidjan";
-        }
-
-        if (cityKey && SECTORS_CONFIG[cityKey]) {
-          setCurrentSectorKey(cityKey);
-          setIsRuralMode(SECTORS_CONFIG[cityKey].isRural);
-        }
-      },
-      () => {
-        if (!cancelled) setInternalAlert({ type: "error", message: "GPS requis" });
-      },
-      CONFIG.GEOLOCATION_OPTIONS
-    );
-
-    return () => {
-      cancelled = true;
-    };
+        } catch (e) { console.warn(e); }
+      }
+      if (cancelled) return;
+      setPickup(label || `GPS ${coords[0].toFixed(4)}, ${coords[1].toFixed(4)}`);
+      if (cityKey.includes("memni") || cityKey.includes("alepe")) cityKey = "alepe";
+      else if (cityKey.includes("azaguie")) cityKey = "azaguie";
+      else if (cityKey.includes("abidjan") || cityKey.includes("cocody") || cityKey.includes("yopougon") || cityKey.includes("abobo") || cityKey.includes("marcory") || cityKey.includes("plateau")) cityKey = "abidjan";
+      if (cityKey && SECTORS_CONFIG[cityKey]) {
+        setCurrentSectorKey(cityKey);
+        setIsRuralMode(SECTORS_CONFIG[cityKey].isRural);
+      }
+    }, () => { if (!cancelled) setInternalAlert({ type: "error", message: "GPS requis" }); }, CONFIG.GEOLOCATION_OPTIONS);
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
-    if (userPos && destPos) {
-      fetch(`https://router.project-osrm.org/route/v1/driving/${userPos[1]},${userPos[0]};${destPos[1]},${destPos[0]}?overview=full&geometries=geojson`)
-        .then(r => r.json())
-        .then(d => {
-          if (d.routes?.[0]) {
-            setDistanceKm(d.routes[0].distance / 1000);
-            setRoute(d.routes[0].geometry.coordinates.map(c => [c[1], c[0]]));
-          }
-        })
-        .catch(() => {
-          const geoDistance = calculateHaversineDistance(userPos[0], userPos[1], destPos[0], destPos[1]);
-          setDistanceKm(geoDistance * 1.25);
-          setRoute(generateElegantCurveRoute(userPos, destPos));
-        });
-    }
+    if (!userPos || !destPos) return undefined;
+    let cancelled = false;
+    fetch(`https://router.project-osrm.org/route/v1/driving/${userPos[1]},${userPos[0]};${destPos[1]},${destPos[0]}?overview=full&geometries=geojson`)
+      .then(r => r.json())
+      .then(d => {
+        if (cancelled) return;
+        if (d.routes?.[0]) {
+          setDistanceKm(d.routes[0].distance / 1000);
+          setRoute(d.routes[0].geometry.coordinates.map(c => [c[1], c[0]]));
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        const geoDistance = calculateHaversineDistance(userPos[0], userPos[1], destPos[0], destPos[1]);
+        setDistanceKm(geoDistance * 1.25);
+        setRoute(generateElegantCurveRoute(userPos, destPos));
+      });
+    return () => { cancelled = true; };
   }, [userPos, destPos]);
 
   const formatSuggestionLabel = (item) => {
     const main = (item.name || item.display_name?.split(",")[0] || "Lieu").trim();
     const parts = (item.display_name || "").split(",").map((s) => s.trim()).filter(Boolean);
     const skip = /côte d.?ivoire|ivory coast|^\d{4,}$/i;
-    const secondaryFromParts = parts
-      .slice(1)
-      .filter((p) => !skip.test(p) && p.toLowerCase() !== main.toLowerCase())
-      .slice(0, 2)
-      .join(" · ");
-    const secondaryPhoton = [item.street, item.district, item.city, item.suburb]
-      .filter(Boolean)
-      .filter((p) => p.toLowerCase() !== main.toLowerCase())
-      .slice(0, 2)
-      .join(" · ");
+    const secondaryFromParts = parts.slice(1).filter((p) => !skip.test(p) && p.toLowerCase() !== main.toLowerCase()).slice(0, 2).join(" · ");
+    const secondaryPhoton = [item.street, item.district, item.city, item.suburb].filter(Boolean).filter((p) => p.toLowerCase() !== main.toLowerCase()).slice(0, 2).join(" · ");
     return { main, secondary: secondaryPhoton || secondaryFromParts };
   };
 
   const fetchSuggestions = async (input) => {
-    if (!input || input.length < CONFIG.SUGGESTION_MIN_CHARS) {
-      setSuggestions([]);
-      return;
-    }
+    if (!input || input.length < CONFIG.SUGGESTION_MIN_CHARS) { setSuggestions([]); return; }
+    const reqId = ++suggestReqRef.current;
     try {
       const sectorName = currentSectorData?.name || "Abidjan";
       const biasLat = userPos?.[0] ?? CONFIG.DEFAULT_CENTER[0];
       const biasLon = userPos?.[1] ?? CONFIG.DEFAULT_CENTER[1];
       const qRaw = input.trim();
       const qEnriched = `${qRaw} ${sectorName}`;
-
-      const photonParams = new URLSearchParams({
-        q: qRaw,
-        lat: String(biasLat),
-        lon: String(biasLon),
-        limit: "12",
-        lang: "fr",
-      });
+      const photonParams = new URLSearchParams({ q: qRaw, lat: String(biasLat), lon: String(biasLon), limit: "12", lang: "fr" });
       photonParams.set("bbox", "-8.6,4.2,-2.5,10.7");
-
       const photonRes = await fetch(`https://photon.komoot.io/api/?${photonParams}`);
       const photonData = await photonRes.json();
       const fromPhoton = (photonData?.features || []).map((f) => {
         const p = f.properties || {};
         const [lon, lat] = f.geometry?.coordinates || [];
         const name = p.name || p.street || "Lieu";
-        const display = [name, p.street, p.district, p.city, p.country]
-          .filter(Boolean)
-          .join(", ");
-        return {
-          lat: String(lat),
-          lon: String(lon),
-          name,
-          display_name: display,
-          street: p.street,
-          district: p.district || p.suburb,
-          city: p.city || p.county,
-          suburb: p.suburb,
-          osm_value: p.osm_value,
-          class: p.osm_key,
-          type: p.osm_value,
-        };
+        return { lat: String(lat), lon: String(lon), name, display_name: [name, p.street, p.district, p.city, p.country].filter(Boolean).join(", "), street: p.street, district: p.district || p.suburb, city: p.city || p.county, suburb: p.suburb };
       });
-
       let fromNominatim = [];
       try {
-        const nomParams = new URLSearchParams({
-          format: "json",
-          q: qEnriched,
-          countrycodes: "ci",
-          limit: "10",
-          addressdetails: "1",
-          "accept-language": "fr",
-        });
+        const nomParams = new URLSearchParams({ format: "json", q: qEnriched, countrycodes: "ci", limit: "10", addressdetails: "1", "accept-language": "fr" });
         nomParams.set("viewbox", "-4.20,5.50,-3.80,5.20");
         nomParams.set("bounded", "0");
-
-        const nomRes = await fetch(`https://nominatim.openstreetmap.org/search?${nomParams}`, {
-          headers: { "Accept-Language": "fr" },
-        });
+        const nomRes = await fetch(`https://nominatim.openstreetmap.org/search?${nomParams}`, { headers: { "Accept-Language": "fr" } });
         fromNominatim = await nomRes.json();
-      } catch (e) {
-        console.warn("Nominatim fallback:", e);
-      }
-
+      } catch (e) { console.warn(e); }
       const seen = new Set();
       const cleaned = [];
       for (const item of [...fromPhoton, ...(fromNominatim || [])]) {
@@ -825,19 +601,32 @@ export default function ClientHome() {
         cleaned.push({ ...item, _label: label });
         if (cleaned.length >= 12) break;
       }
-
+      if (reqId !== suggestReqRef.current) return;
       setSuggestions(cleaned);
     } catch (e) {
-      console.error("Recherche lieu:", e);
-      setSuggestions([]);
+      console.error(e);
+      if (reqId === suggestReqRef.current) setSuggestions([]);
     }
   };
 
+  const scheduleSuggestions = (value) => {
+    if (suggestTimerRef.current) clearTimeout(suggestTimerRef.current);
+    if (!value || value.length < CONFIG.SUGGESTION_MIN_CHARS) {
+      suggestReqRef.current += 1;
+      setSuggestions([]);
+      return;
+    }
+    suggestTimerRef.current = setTimeout(() => fetchSuggestions(value), CONFIG.DEBOUNCE_DELAY);
+  };
+
+  useEffect(() => () => { if (suggestTimerRef.current) clearTimeout(suggestTimerRef.current); }, []);
+
   const handleSelectSuggestion = (item) => {
     const label = item._label || formatSuggestionLabel(item);
+    if (suggestTimerRef.current) clearTimeout(suggestTimerRef.current);
+    suggestReqRef.current += 1;
     setDest(label.main);
-    const newDestPos = [parseFloat(item.lat), parseFloat(item.lon)];
-    setDestPos(newDestPos);
+    setDestPos([parseFloat(item.lat), parseFloat(item.lon)]);
     setRecenterRequest(null);
     setSuggestions([]);
     setShowSearchUI(false);
@@ -856,65 +645,27 @@ export default function ClientHome() {
     }
   };
 
-  const getDynamicPlaceholder = () => {
-    return "Où livrer ?";
-  };
+  const getDynamicPlaceholder = () => "Où livrer ?";
 
   const handleCommand = () => {
     if (!destPos) return setInternalAlert({ type: 'info', message: 'Indiquez une destination' });
-
     const v = configVehicules[selectedVehicle];
-
-    if (isForThirdParty && (!thirdPartyNameInput || !thirdPartyPhoneInput)) {
-      return setInternalAlert({ type: 'warning', message: 'Veuillez remplir les infos du tiers' });
-    }
-
+    if (isForThirdParty && (!thirdPartyNameInput || !thirdPartyPhoneInput)) return setInternalAlert({ type: 'warning', message: 'Veuillez remplir les infos du tiers' });
     const calculatedPrice = getPrice(selectedVehicle);
-    const proposedPrice = isRuralMode
-      ? (ruralProposedPrices[selectedVehicle] !== undefined ? ruralProposedPrices[selectedVehicle] : calculatedPrice)
-      : (v.isArrangement && urbanNegoPrice ? parseInt(urbanNegoPrice, 10) : calculatedPrice);
-
-    const pickupAddress =
-      (isTiersActive && (state.departAdresse || state.pickupAddress))
-        ? (state.departAdresse || state.pickupAddress)
-        : pickup;
-
+    const proposedPrice = isRuralMode ? (ruralProposedPrices[selectedVehicle] !== undefined ? ruralProposedPrices[selectedVehicle] : calculatedPrice) : (v.isArrangement && urbanNegoPrice ? parseInt(urbanNegoPrice, 10) : calculatedPrice);
+    const pickupAddress = (isTiersActive && (state.departAdresse || state.pickupAddress)) ? (state.departAdresse || state.pickupAddress) : pickup;
+    
     navigate("/confirmation", {
       state: {
-        orderId: state.orderId || null,
-        vendeurId: state.vendeurId || null,
-        coursierId: state.coursierId || null,
-        assignedCoursierId: state.vendeurId || state.coursierId || null,
-        pickupAddress,
-        departAdresse: state.departAdresse || pickupAddress,
-        destination: dest,
-        dropoffAddress: dest,
-        targetDestination: dest,
-        pickupLocation: userPos ? { lat: userPos[0], lng: userPos[1] } : null,
-        dropoffLocation: destPos ? { lat: destPos[0], lng: destPos[1] } : null,
-        distanceKm,
-        vehicle: selectedVehicle,
-        mode: v.mode,
-        price: calculatedPrice,
-        proposedPrice,
-        estimatedPrice: calculatedPrice,
-        isCompteur: false,
-        baseFare: null,
-        isForThirdParty,
-        clientName: thirdPartyNameInput,
-        clientPhone: thirdPartyPhoneInput,
-        thirdPartyName: thirdPartyNameInput,
-        thirdPartyPhone: thirdPartyPhoneInput,
-        prefillName: thirdPartyNameInput,
-        prefillPhone: thirdPartyPhoneInput,
-        isNegoActive: isRuralMode
-          ? (ruralProposedPrices[selectedVehicle] !== undefined && ruralProposedPrices[selectedVehicle] !== calculatedPrice)
-          : !!v.isArrangement,
-        wantArret: false,
-        isTiersOrder: isForThirdParty,
-        fromVendeur: isTiersFromVendeur,
-        isTiersFromVendeur: isTiersFromVendeur,
-        isTiersFromCoursier: isTiersFromCoursier,
+        orderId: state.orderId || null, vendeurId: state.vendeurId || null, coursierId: state.coursierId || null,
+        assignedCoursierId: state.vendeurId || state.coursierId || null, pickupAddress, departAdresse: state.departAdresse || pickupAddress,
+        destination: dest, dropoffAddress: dest, targetDestination: dest,
+        pickupLocation: userPos ? { lat: userPos[0], lng: userPos[1] } : null, dropoffLocation: destPos ? { lat: destPos[0], lng: destPos[1] } : null,
+        distanceKm, vehicle: selectedVehicle, mode: v.mode, price: calculatedPrice, proposedPrice, estimatedPrice: calculatedPrice,
+        isCompteur: false, baseFare: null, isForThirdParty, clientName: thirdPartyNameInput, clientPhone: thirdPartyPhoneInput,
+        thirdPartyName: thirdPartyNameInput, thirdPartyPhone: thirdPartyPhoneInput, prefillName: thirdPartyNameInput, prefillPhone: thirdPartyPhoneInput,
+        isNegoActive: isRuralMode ? (ruralProposedPrices[selectedVehicle] !== undefined && ruralProposedPrices[selectedVehicle] !== calculatedPrice) : !!v.isArrangement,
+        wantArret: false, isTiersOrder: isForThirdParty, fromVendeur: isTiersFromVendeur, isTiersFromVendeur: isTiersFromVendeur, isTiersFromCoursier: isTiersFromCoursier,
       }
     });
   };
@@ -925,124 +676,12 @@ export default function ClientHome() {
       const cleaned = value.toString().trim();
       if (cleaned.length <= 4) return "****";
       return `${cleaned.slice(0, 2)}****${cleaned.slice(-2)}`;
-    } else {
-      const parts = value.toString().trim().split(" ");
-      return parts
-        .map((part) => (part.length > 1 ? `${part[0]}***` : part))
-        .join(" ");
     }
+    return value.toString().trim().split(" ").map((part) => (part.length > 1 ? `${part[0]}***` : part)).join(" ");
   };
 
-  useEffect(() => {
-    if (!currentUser?.uid) return;
-    let isMounted = true;
-
-    const unreadQuery = query(
-      collection(db, "inAppMessages"),
-      where("receiverId", "==", currentUser.uid),
-      where("read", "==", false)
-    );
-
-    const unsubscribeInApp = onSnapshot(
-      unreadQuery,
-      (snapshot) => {
-        if (!isMounted) return;
-
-        setUnreadCount(snapshot.size);
-
-        snapshot.docChanges().forEach((change) => {
-          if (change.type === "added") {
-            const msgData = change.doc.data();
-
-            if (!msgData.notified) {
-              const messageText =
-                msgData.text ||
-                msgData.message ||
-                msgData.body ||
-                "Nouveau message reçu";
-
-              toast.info(`📩 ${messageText}`, {
-                position: "top-right",
-                autoClose: 5000,
-                hideProgressBar: false,
-                closeOnClick: true,
-                pauseOnHover: true,
-                draggable: true,
-              });
-
-              updateDoc(doc(db, "inAppMessages", change.doc.id), {
-                notified: true,
-              }).catch(() => {});
-            }
-          }
-        });
-      },
-      (err) => {
-        if (err?.code === "permission-denied") return;
-        console.warn("Erreur d'écoute de la collection inAppMessages:", err?.code || err?.message || err);
-      }
-    );
-
-    return () => {
-      isMounted = false;
-      unsubscribeInApp();
-    };
-  }, [currentUser?.uid]);
-
-  const fcmUserKey = currentUser?.uid || "";
-
-  useEffect(() => {
-    if (!fcmUserKey) return;
-
-    const requestPushPermission = async () => {
-      try {
-        if (typeof window === "undefined") return;
-        if (!("Notification" in window) || !("serviceWorker" in navigator)) return;
-        if (!window.isSecureContext) return;
-
-        const { getMessaging, getToken, isSupported } = await import("firebase/messaging");
-        const supported = await isSupported().catch(() => false);
-        if (!supported) return;
-
-        let permission = Notification.permission;
-        if (permission === "default") {
-          permission = await Notification.requestPermission();
-        }
-        if (permission !== "granted") return;
-
-        const messaging = getMessaging();
-        const currentToken = await getToken(messaging, {
-          vapidKey:
-            "BDE5b26fkUCHbCy7IzjX30eDjJpfQev7GWOrKc6yJxUV48L0XInKEd2urQwzuqUgjQ5UAfP9EcvZ3gtXYI52oII",
-        });
-
-        if (currentToken) {
-          await updateDoc(doc(db, "users", fcmUserKey), {
-            fcmToken: currentToken,
-            notificationsEnabled: true,
-            lastTokenUpdate: serverTimestamp(),
-          }).catch(() => {});
-        }
-      } catch (err) {
-        if (err?.name === "AbortError" || /push service/i.test(String(err?.message || ""))) {
-          return;
-        }
-        console.warn("FCM client (non bloquant):", err?.code || err?.message || err);
-      }
-    };
-
-    requestPushPermission();
-  }, [fcmUserKey]);
-
   const dynamicUI = useMemo(() => {
-    const list = Object.keys(configVehicules)
-      .filter(k => {
-        if (isRuralMode) {
-          return configVehicules[k].isRural;
-        } else {
-          return !configVehicules[k].isRural && configVehicules[k].type === activeFilter;
-        }
-      })
+    return Object.keys(configVehicules).filter(k => isRuralMode ? configVehicules[k].isRural : (!configVehicules[k].isRural && configVehicules[k].type === activeFilter))
       .map(k => {
         const item = configVehicules[k];
         let isDisabled = false;
@@ -1050,32 +689,26 @@ export default function ClientHome() {
         if ((k === "TaxiConfort" || k === "RuralBicyclette") && distanceKm > 4) isDisabled = true;
         return { key: k, ...item, isDisabled };
       });
-    return list;
   }, [configVehicules, isRuralMode, activeFilter, distanceKm]);
 
-  const nearestWait = useMemo(
-    () => estimateNearestWaitMin(userPos, onlineDrivers),
-    [userPos, onlineDrivers]
-  );
-
   const estimatedTimeMin = getEstimatedTimeMinutes();
+  const floatingBottom = panelHeight + 24 + (activeCourse ? 96 : 0);
 
   return (
-    <div className="client-home">
+    <div
+      className="client-home"
+      style={{
+        "--ch-header-h": `${headerHeight}px`,
+        "--ch-panel-h": `${panelHeight}px`,
+        "--ch-floating-bottom": `${floatingBottom}px`,
+      }}
+    >
       {showAssistanceModal && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm">
-          <div className="w-full max-w-sm p-6 text-center bg-white shadow-2xl rounded-3xl">
-            <h3 className="mb-2 text-base font-black text-slate-900">
-              Enregistrer l&apos;Assistance Mambo
-            </h3>
-            <p className="mb-6 text-xs leading-relaxed text-slate-600">
-              Pour valider votre compte et confirmer vos paiements Wave, veuillez enregistrer le contact assistance.
-            </p>
-            <button
-              type="button"
-              onClick={handleRegisterAssistance}
-              className="w-full py-3.5 px-4 text-xs font-black text-white uppercase bg-emerald-600 rounded-xl shadow-lg flex items-center justify-center gap-2 hover:bg-emerald-700 transition-all"
-            >
+        <div className="ch-modal-overlay">
+          <div className="ch-modal-card">
+            <h3 className="ch-modal-title">Enregistrer l&apos;Assistance Mambo</h3>
+            <p className="ch-modal-text">Pour valider votre compte et confirmer vos paiements Wave, veuillez enregistrer le contact assistance.</p>
+            <button type="button" onClick={handleRegisterAssistance} className="ch-modal-btn">
               <CheckCircle2 size={16} /> ENREGISTRER LE CONTACT ASSISTANCE
             </button>
           </div>
@@ -1083,35 +716,29 @@ export default function ClientHome() {
       )}
 
       {internalAlert && (
-        <div className={`fixed top-4 left-1/2 -translate-x-1/2 z-[9999] px-4 py-3 rounded-xl shadow-lg flex items-center gap-2 text-xs font-black animate-in fade-in slide-in-from-top-4 duration-200 ${
-          internalAlert.type === 'error' ? 'bg-red-600 text-white' :
-          internalAlert.type === 'warning' ? 'bg-amber-500 text-white' : 'bg-slate-900 text-white'
-        }`}>
+        <div className={`ch-alert ch-alert--${["error", "warning"].includes(internalAlert.type) ? internalAlert.type : "info"}`}>
           <span>{internalAlert.message}</span>
-          <button onClick={() => setInternalAlert(null)} className="p-1 rounded-lg hover:bg-white/20"><X size={14}/></button>
+          <button type="button" onClick={() => setInternalAlert(null)} className="ch-alert-close" aria-label="Fermer"><X size={14}/></button>
         </div>
       )}
 
-     
-
-      <div className="home-header">
-         <div className="current-location-badge">
-        <div className="client-dot-small"></div>
-        <span>{pickup}</span>
-      </div>
-        <button className="relative menu-btn" onClick={() => setIsSideNavOpen(true)}>
-          <Menu size={24} />
-          {unreadCount > 0 && (
-            <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-red-600 text-[10px] font-bold text-white animate-pulse">
-              {unreadCount}
-            </span>
-          )}
-        </button>
+      <div className="home-header" ref={headerRef}>
+         <div className="sector-pill-container">
+              <button className="sector-pill-btn" onClick={() => setShowSectorSelector(!showSectorSelector)}>
+                <MapPin size={14} className="ch-icon-orange" />
+                <span>Secteur: <strong>{currentSectorData.name}</strong></span>
+              </button>
+            </div>
+        <div className="current-location-badge">
+          <div className="client-dot-small"></div>
+          <span>{pickup}</span>
+        </div>
+        
         {distanceKm > 0 && (
-          <div className="distance-badges-container" style={{ display: "flex", flexDirection: "column", gap: "4px", alignItems: "flex-end" }}>
+          <div className="distance-badges-container">
             <div className="distance-badge-top"><Route size={14} /><span>{distanceKm.toFixed(1)} km</span></div>
             {estimatedTimeMin !== null && (
-              <div className="distance-badge-top time-badge" style={{ backgroundColor: "#0f172a", color: "#38bdf8", border: "1px solid rgba(56, 189, 248, 0.3)" }}>
+              <div className="distance-badge-top time-badge">
                 <Clock size={14} /><span>~{estimatedTimeMin} min</span>
               </div>
             )}
@@ -1119,320 +746,272 @@ export default function ClientHome() {
         )}
       </div>
 
-      <SideNav 
-        isOpen={isSideNavOpen} 
-        onClose={() => setIsSideNavOpen(false)} 
-        currentUser={currentUser} 
-        userData={userData} 
-        unreadCount={unreadCount} 
-      />
+      <SideNav isOpen={isSideNavOpen} onOpen={() => setIsSideNavOpen(true)} onClose={() => setIsSideNavOpen(false)} currentUser={currentUser} userData={userData} unreadCount={unreadCount} />
 
       <div className="map-fullscreen">
-        <MapContainer center={CONFIG.DEFAULT_CENTER} zoom={CONFIG.DEFAULT_ZOOM} zoomControl={false} style={{ height: "100%", width: "100%" }}>
-          <TileLayer 
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" 
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        {webglOk ? (
+          <Map3D 
+            userPos={userPos}
+            destPos={destPos}
+            route={route}
+            drivers={onlineDrivers}
+            pickupLabel={pickup} 
+            destLabel={dest} 
+            recenterRequest={recenterRequest} 
+            controlsTopOffset={headerHeight + MAP_BTN_GAP} 
+            topInset={headerHeight + 70} 
+            bottomInset={panelHeight + 30 + (activeCourse ? 96 : 0)} 
           />
-          {onlineDrivers.map(d => {
-            const coords = extractDriverCoords(d);
-            if (!coords) return null;
-            const etaMin = userPos ? estimateDriverEtaMin(userPos, coords) : null;
-            return (
-              <Marker
-                key={`drv-${d.id}-${etaMin ?? "x"}`}
-                position={coords}
-                icon={getDriverIcon(d, etaMin)}
-                zIndexOffset={500}
-              />
-            );
-          })}
-          {userPos && (
-            <Marker position={userPos} icon={clientIcon} zIndexOffset={1000}>
-              <Popup autoPan={false} closeButton={false} className="pickup-popup">
-                <div className="popup-content"><div className="dot"></div><span>{pickup}</span></div>
-              </Popup>
-            </Marker>
-          )}
-          {destPos && (() => {
-            const etaLabel =
-              distanceKm > 0
-                ? `~${Math.max(1, Math.ceil((distanceKm / 25) * 60))} min`
-                : nearestWait
-                  ? `~${nearestWait.min} min`
-                  : "Arrivée";
-            return (
-              <Marker
-                key={`dest-${destPos[0]}-${destPos[1]}-${etaLabel}`}
-                position={destPos}
-                icon={createDestinationIcon(etaLabel)}
-                zIndexOffset={1200}
-              />
-            );
-          })()}
-          {route.length > 0 && <Polyline positions={route} pathOptions={{ color: "#f35416", weight: 5 }} />}
-          <MapEffect a={userPos} b={destPos} routePoints={route} recenterPos={recenterRequest} />
-        </MapContainer>
-
-        <button onClick={() => userPos && setRecenterRequest([...userPos])} className="recenter-map-btn"><Target size={24} color="#f35416" /></button>
+        ) : (
+          <div className="ch-map-fallback">
+            La carte nécessite WebGL. Activez l'accélération matérielle ou utilisez un autre navigateur.
+          </div>
+        )}
       </div>
+      
+      {!isMarketOpen && !showSearchUI && (
+        <>
+          <button
+            type="button"
+            onClick={() => { if (userPos) { setRecenterRequest([...userPos]); setTimeout(() => setRecenterRequest(null), 1000); } }}
+            className="recenter-map-btn"
+            title="Recentrer sur ma position"
+          >
+            <Target size={24} className="ch-icon-orange" />
+          </button>
 
-      <div className="bottom-panel-wrapper">
-        <div className="bottom-panel-card">
+          <button
+            type="button"
+            onClick={() => { setIsMarketOpen(true); setIsMarketFullScreen(false); setMarketTab("marche"); }}
+            className="market-image-btn"
+            title="Ouvrir le marché"
+          >
+            <img src={boutonMarcheImg} alt="Marché" className="market-btn-img" />
+          </button>
+        </>
+      )}
 
-          <div className="sector-pill-container">
-            <button className="sector-pill-btn" onClick={() => setShowSectorSelector(!showSectorSelector)}>
-              <MapPin size={14} color="#f35416" />
-              <span>Secteur: <strong>{currentSectorData.name}</strong></span>
-            </button>
-          </div>
-
-          {showSectorSelector && (
-            <div className="sector-dropdown-menu">
-              {Object.keys(SECTORS_CONFIG).map(secKey => (
-                <div key={secKey} className={`sector-item ${currentSectorKey === secKey ? 'active' : ''}`} onClick={() => selectRuralSector(secKey)}>
-                  <img src={SECTORS_CONFIG[secKey].img} alt={SECTORS_CONFIG[secKey].name} />
-                  <span>{SECTORS_CONFIG[secKey].name}</span>
-                </div>
-              ))}
+      {isMarketOpen && (
+        <div className={`market-overlay-panel ${isMarketFullScreen ? "full-screen" : ""}`}>
+          <div className="market-panel-inner">
+            <div
+              className="market-drag-zone"
+              onClick={() => setIsMarketFullScreen((v) => !v)}
+              onTouchStart={(e) => { touchStartYRef.current = e.touches[0].clientY; }}
+              onTouchEnd={handleMarketHandleTouchEnd}
+            >
+              <div className="market-drag-handle" />
             </div>
-          )}
 
-          <div className="destination-search-box" onClick={() => setShowSearchUI(true)}>
-            <Search size={18} color="#f35416" />
-            <span className={dest ? "dest-text-active" : "dest-placeholder"}>
-              {dest || getDynamicPlaceholder()}
-            </span>
-          </div>
-
-          {showSearchUI && (
-            <div className="search-overlay-modal">
-              <div className="search-header">
-                <input
-                  type="text"
-                  placeholder={getDynamicPlaceholder()}
-                  value={dest}
-                  onChange={(e) => {
-                    setDest(e.target.value);
-                    fetchSuggestions(e.target.value);
-                  }}
-                  autoFocus
-                />
-                <button onClick={() => setShowSearchUI(false)}><X size={20} /></button>
+            <div className="market-header">
+              <div className="market-tabs">
+                <button type="button" className={`market-tab ${marketTab === "marche" ? "active" : ""}`} onClick={() => setMarketTab("marche")}>Marché</button>
+                <button type="button" className={`market-tab ${marketTab === "livraison" ? "active" : ""}`} onClick={() => { setMarketTab("livraison"); closeMarket(); }}>Livraison</button>
               </div>
-              <div className="suggestions-list">
-                {suggestions.length === 0 ? (
-                  <p className="suggestions-empty">
-                    {dest && dest.length >= CONFIG.SUGGESTION_MIN_CHARS
-                      ? `Aucun résultat pour « ${dest} ». Essayez un quartier (ex: Plateau, Angré, Marcory)…`
-                      : "Tapez un lieu (ex: Collège, Plateau, Marcory, Cocody)…"}
-                  </p>
-                ) : (
-                  suggestions.map((item, index) => {
-                    const label = item._label || { main: item.display_name?.split(",")[0], secondary: "" };
-                    return (
-                      <div key={index} className="suggestion-item" onClick={() => handleSelectSuggestion(item)}>
-                        <div className="suggestion-pin"><MapPin size={16} color="#7a0edf" /></div>
-                        <div className="suggestion-text">
-                          <span className="suggestion-main">{label.main}</span>
-                          {label.secondary ? <span className="suggestion-sub">{label.secondary}</span> : null}
+              <div className="market-header-actions">
+                <button type="button" className="market-icon-btn" onClick={() => setIsMarketFullScreen((v) => !v)} aria-label={isMarketFullScreen ? "Réduire" : "Plein écran"}>
+                  {isMarketFullScreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+                </button>
+                <button type="button" className="market-icon-btn close" onClick={closeMarket} aria-label="Fermer"><X size={16} /></button>
+              </div>
+            </div>
+
+            <div className="market-search">
+              <Search size={16} className="ch-icon-muted" />
+              <input type="text" placeholder="Rechercher un produit ou une boutique" value={marketQuery} onChange={(e) => setMarketQuery(e.target.value)} />
+            </div>
+
+            <div className="market-content-scroll">
+              {loadingProducts ? (
+                <div className="market-state"><Loader2 className="ch-spin" size={22} /> Chargement des produits…</div>
+              ) : filteredProducts.length === 0 ? (
+                <div className="market-state">{marketQuery ? "Aucun produit ne correspond à votre recherche." : "Aucun produit disponible pour le moment."}</div>
+              ) : (
+                <div className="market-grid">
+                  {filteredProducts.map((p) => (
+                    <div className="market-product-card" key={p.id}>
+                      <div className="market-product-img">
+                        {p.image ? <img src={p.image} alt={p.name} loading="lazy" /> : <span>🛍️</span>}
+                      </div>
+                      <div className="market-product-info">
+                        <span className="market-product-name">{p.name}</span>
+                        {p.boutique ? <span className="market-product-shop">{p.boutique}</span> : null}
+                        <div className="market-product-bottom">
+                          <span className="market-product-price">{p.price.toLocaleString()} F</span>
+                          <button type="button" className="market-add-btn" onClick={() => handleAddToCart(p)} aria-label={`Ajouter ${p.name} au panier`}><Plus size={16} /></button>
                         </div>
                       </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-          )}
-
-          {!isRuralMode && (
-            <div className="category-filter-tabs">
-              <button className={`tab-btn ${activeFilter === 'moto' ? 'active' : ''}`} onClick={() => setActiveFilter('moto')}>
-                <img src={livraisonMotoIcon} alt="Moto" className="tab-icon" /> Moto
-              </button>
-              <button className={`tab-btn ${activeFilter === 'vtc' ? 'active' : ''}`} onClick={() => setActiveFilter('vtc')}>
-                <img src={courseVtcIcon} alt="Cargo" className="tab-icon" /> Cargo
-              </button>
-              <button className={`tab-btn ${activeFilter === 'taxi' ? 'active' : ''}`} onClick={() => setActiveFilter('taxi')}>
-                <img src={taxiEcoImg} alt="Hustler" className="tab-icon" /> Hustling
-              </button>
-            </div>
-          )}
-
-          <div className="vehicles-horizontal-scroll">
-            {dynamicUI.map((item) => {
-              const isSelected = selectedVehicle === item.key;
-              const calculatedPrice = getPrice(item.key);
-
-              return (
-                <div
-                  key={item.key}
-                  className={`vehicle-card ${isSelected ? 'selected' : ''} ${item.isDisabled ? 'opacity-40 pointer-events-none' : ''}`}
-                  onClick={() => {
-                    if (!item.isDisabled) setSelectedVehicle(item.key);
-                  }}
-                  style={item.isDisabled ? { filter: "grayscale(100%)", cursor: "not-allowed" } : {}}
-                >
-                  <img src={item.img} alt={item.mode} className="vehicle-img" />
-                  <div className="vehicle-info">
-                    <span className="vehicle-title">{item.mode}</span>
-                    <span className="vehicle-price">
-                      {item.fixedRule ? (
-                        <span className="animated-price" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                          <span>{calculatedPrice} F</span>
-                          <span style={{ fontSize: 9, fontWeight: 700, color: "#10b981" }}>
-                            {item.key === "TaxiEco" || item.key === "RuralPieton" ? "Max 2km" : "Max 4km"}
-                          </span>
-                        </span>
-                      ) : (
-                        <AnimatedPrice price={calculatedPrice} />
-                      )}
-                    </span>
-                  </div>
+                    </div>
+                  ))}
                 </div>
-              );
-            })}
-          </div>
-
-          <div className="third-party-toggle">
-            <label className="toggle-label">
-              <input
-                type="checkbox"
-                checked={isForThirdParty}
-                onChange={(e) => setIsForThirdParty(e.target.checked)}
-              />
-              <span>Commander pour quelqu'un d'autre ?</span>
-            </label>
-          </div>
-
-          {isForThirdParty && (
-            <div className="grid grid-cols-2 gap-2 mt-2 third-party-inputs">
-              <div className="input-with-icon">
-                <User size={14} />
-                <input
-                  type="text"
-                  placeholder="Nom du passager"
-                  value={
-                    isTiersActive
-                      ? maskData(thirdPartyNameInput, "text")
-                      : thirdPartyNameInput
-                  }
-                  onChange={(e) => {
-                    if (!isTiersActive) setThirdPartyNameInput(e.target.value);
-                  }}
-                  readOnly={isTiersActive}
-                  style={isTiersActive ? { backgroundColor: "#f1f5f9", cursor: "not-allowed" } : {}}
-                />
-              </div>
-              <div className="input-with-icon">
-                <Phone size={14} />
-                <input
-                  type="tel"
-                  placeholder="Téléphone"
-                  value={
-                    isTiersActive
-                      ? maskData(thirdPartyPhoneInput, "phone")
-                      : thirdPartyPhoneInput
-                  }
-                  onChange={(e) => {
-                    if (!isTiersActive) setThirdPartyPhoneInput(e.target.value);
-                  }}
-                  readOnly={isTiersActive}
-                  style={isTiersActive ? { backgroundColor: "#f1f5f9", cursor: "not-allowed" } : {}}
-                />
-              </div>
+              )}
             </div>
-          )}
+          </div>
+        </div>
+      )}
 
-          <div className="mt-3 action-button-container">
-            {(isRuralMode || configVehicules[selectedVehicle]?.isArrangement) && (
-              <button
-                className="nego-trigger-btn"
-                onClick={() => {
-                  if (!destPos) {
-                    setInternalAlert({ type: "info", message: "Indiquez d'abord une destination" });
-                    return;
-                  }
-                  const v = configVehicules[selectedVehicle];
-                  let ecoPrice = getPrice(selectedVehicle);
-                  if (v?.isArrangement) {
-                    const ecoId = selectedVehicle.replace("Nego", "Eco").replace("Arrangement", "Eco");
-                    const ecoV = configVehicules[ecoId] || configVehicules.TaxiEco || configVehicules.VtcEco;
-                    if (ecoV) {
-                      let p = ecoV.base || 500;
-                      if (distanceKm > 0 && distanceKm < 4) p += distanceKm * 300;
-                      else p += distanceKm * (ecoV.km || 0);
-                      ecoPrice = Math.ceil(p / 100) * 100;
-                    } else {
-                      ecoPrice = v.minPrice || 1000;
-                    }
-                  }
-                  navigate("/negociation", {
-                    state: {
-                      orderId: state.orderId || null,
-                      vendeurId: state.vendeurId || null,
-                      coursierId: state.coursierId || null,
-                      ecoPrice,
-                      price: ecoPrice,
-                      vehicle: selectedVehicle,
-                      mode: v?.mode || "Négociable",
-                      destination: dest,
-                      dropoffAddress: dest,
-                      targetDestination: dest,
-                      pickupAddress: pickup,
-                      pickupLocation: userPos ? { lat: userPos[0], lng: userPos[1] } : null,
-                      dropoffLocation: destPos ? { lat: destPos[0], lng: destPos[1] } : null,
-                      distanceKm,
-                      isForThirdParty,
-                      clientName: thirdPartyNameInput,
-                      clientPhone: thirdPartyPhoneInput,
-                      thirdPartyName: thirdPartyNameInput,
-                      thirdPartyPhone: thirdPartyPhoneInput,
-                      isTiersOrder: isForThirdParty,
-                      fromVendeur: isTiersFromVendeur,
-                      isTiersFromVendeur: isTiersFromVendeur,
-                      isTiersFromCoursier: isTiersFromCoursier,
-                      isRuralMode,
-                      currentSectorKey,
-                    },
-                  });
-                }}
-              >
-                <Banknote size={18} /> Proposer un tarif
-              </button>
+      {showSearchUI && (
+        <div className="search-overlay-modal">
+          <div className="search-header">
+            <input type="text" placeholder={getDynamicPlaceholder()} value={dest} onChange={(e) => { setDest(e.target.value); scheduleSuggestions(e.target.value); }} autoFocus />
+            <button onClick={() => setShowSearchUI(false)}><X size={20} /></button>
+          </div>
+          <div className="suggestions-list">
+            {suggestions.length === 0 ? (
+              <p className="suggestions-empty">{dest && dest.length >= CONFIG.SUGGESTION_MIN_CHARS ? `Aucun résultat pour « ${dest} »...` : "Tapez un lieu..."}</p>
+            ) : (
+              suggestions.map((item, index) => {
+                const label = item._label || { main: item.display_name?.split(",")[0], secondary: "" };
+                return (
+                  <div key={index} className="suggestion-item" onClick={() => handleSelectSuggestion(item)}>
+                    <div className="suggestion-pin"><MapPin size={16} className="ch-icon-violet" /></div>
+                    <div className="suggestion-text">
+                      <span className="suggestion-main">{label.main}</span>
+                      {label.secondary ? <span className="suggestion-sub">{label.secondary}</span> : null}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+
+      {!isMarketOpen && (
+        <div className="bottom-panel-wrapper">
+          <div className="bottom-panel-card" ref={bottomPanelRef}>
+           
+
+            {showSectorSelector && (
+              <div className="sector-dropdown-menu">
+                {Object.keys(SECTORS_CONFIG).map(secKey => (
+                  <div key={secKey} className={`sector-item ${currentSectorKey === secKey ? 'active' : ''}`} onClick={() => selectRuralSector(secKey)}>
+                    <img src={SECTORS_CONFIG[secKey].img} alt={SECTORS_CONFIG[secKey].name} />
+                    <span>{SECTORS_CONFIG[secKey].name}</span>
+                  </div>
+                ))}
+              </div>
             )}
 
-            <button className="submit-order-btn" onClick={handleCommand}>
-              {configVehicules[selectedVehicle]?.fixedRule
-                ? `Commander · ${getPrice(selectedVehicle)} F (${configVehicules[selectedVehicle].mode})`
-                : `Commander (${getPrice(selectedVehicle)} FCFA)`}
-            </button>
-          </div>
-
-        </div>
-      </div>
-
-      {activeCourse && (
-        <div className="fixed z-30 flex flex-col max-w-md gap-3 p-4 mx-auto text-white border shadow-2xl bottom-4 left-4 right-4 bg-slate-900 rounded-2xl border-slate-800">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Truck className="text-emerald-400 animate-bounce" size={18} />
-              <span className="text-xs font-bold tracking-wider uppercase text-slate-300">
-                Course active en cours
-              </span>
+            <div className="destination-search-box" onClick={() => setShowSearchUI(true)}>
+              <Search size={18} className="ch-icon-orange" />
+              <span className={dest ? "dest-text-active" : "dest-placeholder"}>{dest || getDynamicPlaceholder()}</span>
             </div>
-            <button
-              onClick={() => navigate(`/tracking/${activeCourse.id}`)}
-              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black uppercase rounded-xl transition shadow-lg"
-            >
-              Suivre le tracking →
-            </button>
-          </div>
 
-          <div className="w-full h-2 overflow-hidden rounded-full bg-slate-800">
-            <div
-              className="h-full transition-all duration-500 rounded-full bg-emerald-500"
-              style={{ width: `${getProgressPercentage(activeCourse.status)}%` }}
-            />
+            {!isRuralMode && (
+              <div className="category-filter-tabs">
+                <button className={`tab-btn ${activeFilter === 'moto' ? 'active' : ''}`} onClick={() => setActiveFilter('moto')}><img src={livraisonMotoIcon} alt="Moto" className="tab-icon" /> Moto</button>
+                <button className={`tab-btn ${activeFilter === 'vtc' ? 'active' : ''}`} onClick={() => setActiveFilter('vtc')}><img src={courseVtcIcon} alt="Cargo" className="tab-icon" /> Cargo</button>
+                <button className={`tab-btn ${activeFilter === 'taxi' ? 'active' : ''}`} onClick={() => setActiveFilter('taxi')}><img src={taxiEcoImg} alt="Hustler" className="tab-icon" /> Hustling</button>
+              </div>
+            )}
+
+            <div className="vehicles-horizontal-scroll">
+              {dynamicUI.map((item) => {
+                const isSelected = selectedVehicle === item.key;
+                const calculatedPrice = getPrice(item.key);
+                return (
+                  <div key={item.key} className={`vehicle-card ${isSelected ? 'selected' : ''} ${item.isDisabled ? 'is-disabled' : ''}`} onClick={() => { if (!item.isDisabled) setSelectedVehicle(item.key); }}>
+                    <img src={item.img} alt={item.mode} className="vehicle-img" />
+                    <div className="vehicle-info">
+                      <span className="vehicle-title">{item.mode}</span>
+                      <span className="vehicle-price">
+                        {item.fixedRule ? (
+                          <span className="animated-price ch-price-stack">
+                            <span>{calculatedPrice.toLocaleString()} F</span>
+                            <span className="ch-price-note">{item.key === "MotoNoStress" ? "Max 10 km Recommandé" : item.key === "TaxiEco" || item.key === "RuralPieton" ? "Max 2km" : "Max 4km"}</span>
+                          </span>
+                        ) : (
+                          <span className="animated-price">
+                            {calculatedPrice.toLocaleString()} FCFA
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="third-party-toggle">
+              <label className="toggle-label">
+                <input type="checkbox" checked={isForThirdParty} onChange={(e) => setIsForThirdParty(e.target.checked)} />
+                <span>Commander pour quelqu'un d'autre ?</span>
+              </label>
+            </div>
+
+            {isForThirdParty && (
+              <div className="third-party-inputs">
+                <div className="input-with-icon">
+                  <User size={14} />
+                  <input type="text" placeholder="Nom du passager" value={isTiersActive ? maskData(thirdPartyNameInput, "text") : thirdPartyNameInput} onChange={(e) => { if (!isTiersActive) setThirdPartyNameInput(e.target.value); }} readOnly={isTiersActive} />
+                </div>
+                <div className="input-with-icon">
+                  <Phone size={14} />
+                  <input type="tel" placeholder="Téléphone" value={isTiersActive ? maskData(thirdPartyPhoneInput, "phone") : thirdPartyPhoneInput} onChange={(e) => { if (!isTiersActive) setThirdPartyPhoneInput(e.target.value); }} readOnly={isTiersActive} />
+                </div>
+              </div>
+            )}
+
+            <div className="action-button-container">
+              {(isRuralMode || configVehicules[selectedVehicle]?.isArrangement) && (
+                <button
+                  className="nego-trigger-btn"
+                  onClick={() => {
+                    if (!destPos) { setInternalAlert({ type: "info", message: "Indiquez d'abord une destination" }); return; }
+                    const v = configVehicules[selectedVehicle];
+                    const calculatedPrice = getPrice(selectedVehicle);
+                    navigate("/negociation", { 
+                      state: { 
+                        orderId: state.orderId || null, 
+                        vendeurId: state.vendeurId || null, 
+                        coursierId: state.coursierId || null, 
+                        ecoPrice: calculatedPrice,  
+                        price: calculatedPrice,     
+                        estimatedPrice: calculatedPrice,
+                        vehicle: selectedVehicle, 
+                        mode: v?.mode || "Négociable", 
+                        destination: dest, 
+                        dropoffAddress: dest, 
+                        targetDestination: dest, 
+                        pickupAddress: pickup, 
+                        pickupLocation: userPos ? { lat: userPos[0], lng: userPos[1] } : null, 
+                        dropoffLocation: destPos ? { lat: destPos[0], lng: destPos[1] } : null, 
+                        distanceKm, 
+                        isForThirdParty, 
+                        clientName: thirdPartyNameInput, 
+                        clientPhone: thirdPartyPhoneInput, 
+                        isRuralMode, 
+                        currentSectorKey 
+                      } 
+                    });
+                  }}
+                >
+                  <Banknote size={18} /> Proposer un tarif
+                </button>
+              )}
+
+              <button className="submit-order-btn" onClick={handleCommand}>
+                {configVehicules[selectedVehicle]?.isArrangement 
+                  ? `Commander (${getPrice(selectedVehicle).toLocaleString()} FCFA) · Négociable`
+                  : `Commander (${getPrice(selectedVehicle).toLocaleString()} FCFA)`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeCourse && !isMarketOpen && (
+        <div className="ch-course">
+          <div className="ch-course-head">
+            <div className="ch-course-title-group">
+              <Truck className="ch-course-truck" size={18} />
+              <span className="ch-course-title">Course active en cours</span>
+            </div>
+            <button type="button" onClick={() => navigate(`/tracking/${activeCourse.id}`)} className="ch-course-track-btn">Suivre le tracking →</button>
+          </div>
+          <div className="ch-course-progress">
+            <div className="ch-course-progress-bar" style={{ "--ch-progress": `${getProgressPercentage(activeCourse.status)}%` }} />
           </div>
         </div>
       )}

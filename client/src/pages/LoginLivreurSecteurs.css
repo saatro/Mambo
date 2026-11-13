@@ -17,7 +17,7 @@ html, body, #root {
   flex-direction: column;
   align-items: center;
   position: relative;
-  padding: 0 0 40px 0;
+  padding: 0 0 20px 0;
   box-sizing: border-box;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   overflow-y: auto;
@@ -25,61 +25,30 @@ html, body, #root {
 
 /* ========== HEADER VIOLET COLLÉ EN HAUT ========== */
 .premium-header {
-  width: 100%;
-  margin: 0 0 28px 0 !important;
-  padding: 18px 16px 14px !important;
-  padding-top: max(18px, env(safe-area-inset-top)) !important;
+  width: 100% !important;
+  max-width: 100vw !important;
+  
+  margin: 0 !important;
+  padding: 13px 13px 8px !important;
+  padding-top: max(12px, env(safe-area-inset-top)) !important; /* gère le status bar iPhone */
+  
   text-align: center;
   background: #4f0991 !important;
   color: #ffffff;
-  border-bottom: 5px solid rgba(233, 195, 5, 0.9);
-  border-radius: 0 0 22px 22px !important;
+  border: none !important;
+  border-bottom: 5px solid rgba(233, 195, 5, 0.9) !important;
+  border-radius: 0 !important;               /* plus d’arrondi en haut */
+  border-bottom-left-radius: 20px !important;
+  border-bottom-right-radius: 20px !important;
   box-sizing: border-box;
   position: relative;
   z-index: 50;
+  left: 0;
+  right: 0;
+  top: 0;
 }
 
-.premium-header h1 {
-  font-size: 17px;
-  font-weight: 800;
-  margin-top: 30px;
-  
-  letter-spacing: -0.4px;
-  color: #ffffff;
-}
 
-.premium-header h1 span {
-  color: #34d399;
-}
-
-.premium-header p {
-  font-size: 10px;
-  margin-top: 20px;
-  font-weight: 700;
-  color: #fde047;
-  
-  letter-spacing: 1px;
-  text-transform: uppercase;
-}
-
-/* Bouton Back dans le header */
-.premium-header .back-btn {
-  position: absolute;
-  top: max(14px, env(safe-area-inset-top));
-  left: 14px;
-  background: rgba(255, 255, 255, 0.18);
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  color: #ffffff;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  z-index: 100;
-  transition: background 0.2s, transform 0.15s;
-}
 
 .premium-header .back-btn:hover {
   background: rgba(255, 255, 255, 0.28);
@@ -113,9 +82,9 @@ html, body, #root {
   width: 89%;
   max-width: 420px;
   
-  margin-top: 55px;
+  margin-top: 25px;
   border-radius: 24px;
-  padding: 24px 20px;
+  padding: 8px 21px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.08);
   border: 1px solid #e2e8f0;
   box-sizing: border-box;
@@ -126,7 +95,7 @@ html, body, #root {
 @media (min-width: 900px) {
   .login-card-wrapper {
     max-width: 440px;
-    padding: 28px 24px;
+    padding: 34px 21px;
   }
 }
 
@@ -137,7 +106,7 @@ html, body, #root {
 }
 
 .login-card-header h1 {
-  font-size: 18px;
+  font-size: 15px;
   font-weight: 800;
   margin: 0;
   color: #0f172a;
@@ -148,11 +117,11 @@ html, body, #root {
 }
 
 .login-card-header p {
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
   color: #64748b;
   margin: 4px 0 0;
-  text-transform: uppercase;
+  
   letter-spacing: 0.5px;
 }
 
@@ -163,8 +132,8 @@ html, body, #root {
   background: #f1f5f9;
   border: 1px solid #e2e8f0;
   border-radius: 14px;
-  padding: 0 14px;
-  height: 48px;
+  padding: 0 10px;
+  height: 45px;
   margin-bottom: 16px;
 }
 
@@ -179,7 +148,7 @@ html, body, #root {
   background: transparent;
   border: none;
   color: #0f172a;
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 700;
   outline: none;
   cursor: pointer;
@@ -189,11 +158,11 @@ html, body, #root {
 .auth-tabs {
   display: flex;
   gap: 8px;
-  margin-bottom: 18px;
-  background: #0f172a;
+  margin-bottom: 13px;
+  background: #c9d6f360;
   padding: 4px;
   border-radius: 16px;
-  border: 1px solid #334155;
+  border: 1px solid #e9e9eb43;
 }
 
 .tab-btn {
@@ -206,7 +175,7 @@ html, body, #root {
   border-radius: 12px;
   border: none;
   font-weight: 700;
-  font-size: 13px;
+  font-size: 11px;
   cursor: pointer;
   transition: all 0.2s;
 }
@@ -223,7 +192,7 @@ html, body, #root {
 .login-input-group {
   display: flex !important;
   align-items: center !important;
-  background: #0f172a !important;
+  background: #e2e3e3 !important;
   border: 1px solid #334155 !important;
   border-radius: 14px !important;
   padding: 0 14px !important;
@@ -266,10 +235,10 @@ html, body, #root {
 
 /* Pattern box */
 .login-pattern-box {
-  background: #f8fafc;
+  
   border: 1px solid #e2e8f0;
   border-radius: 16px;
-  padding: 16px;
+  margin-top: -45px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -280,8 +249,8 @@ html, body, #root {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
-  font-weight: 800;
+  font-size: 9px;
+  font-weight: 600;
   color: #64748b;
   letter-spacing: 0.5px;
 }
@@ -293,24 +262,19 @@ html, body, #root {
 }
 
 /* ========== BOUTON PRINCIPAL ========== */
+
 .login-submit-btn {
-  width: 100%;
-  height: 50px;
-  background: #10b981;
-  color: #ffffff;
-  border: none;
-  border-radius: 14px;
-  font-size: 14px;
-  font-weight: 800;
-  letter-spacing: 0.3px;
+ 
+  
+  height: 40px;
+  border-radius: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
   cursor: pointer;
-  box-shadow: 0 6px 16px rgba(16, 185, 129, 0.3);
-  transition: all 0.2s ease;
+  z-index: 100;
 }
+
 
 .login-submit-btn:hover:not(:disabled) {
   background: #059669;
@@ -339,8 +303,8 @@ html, body, #root {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
-  font-weight: 800;
+  font-size: 10px;
+  font-weight: 700;
   color: #7c3aed;
   text-decoration: none;
   transition: color 0.2s;

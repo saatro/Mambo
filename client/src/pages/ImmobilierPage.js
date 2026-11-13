@@ -3,8 +3,8 @@ import React, { useEffect, useState, useMemo } from "react";
 import { collection, query, where, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Search, Info, Home } from "lucide-react";
-import "./SupermarketPage.css"; // On réutilise le même CSS pour la cohérence
+import { ArrowLeft, Search, Info, PhoneCall } from "lucide-react";
+import "./ImmobilierPage.css"; // On réutilise le même CSS pour la cohérence
 
 const SkeletonSection = () => (
   <div className="shelf-section skeleton-pulse">
@@ -83,13 +83,23 @@ export default function ImmobilierPage() {
     );
   }, [vendors, searchTerm, marketData]);
 
+  // Redirection vers la page de paiement pour obtenir le numéro de l'agence
+  const handleGetAgencyNumber = (product, vendor) => {
+    navigate(`/paiement-immobilier/${product.id}`, {
+      state: {
+        property: product,
+        vendor: vendor
+      }
+    });
+  };
+
   return (
     <div className="light-market">
       <header className="light-header" style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
         <div className="header-main">
           <button onClick={() => navigate(-1)} className="btn-back"><ArrowLeft size={24} /></button>
           <h1 style={{ color: '#1e293b' }}>Immobilier</h1>
-          <div className="header-cart" onClick={() => navigate('/favorites')}><Home size={22} color="#3b82f6" /></div>
+          <div></div> {/* Espace vide pour équilibrer l'en-tête (plus de panier) */}
         </div>
         
         <div className="search-bar-light">
@@ -104,7 +114,7 @@ export default function ImmobilierPage() {
 
         <div className="assistance-notice" style={{ background: '#e0f2fe', color: '#0369a1' }}>
           <Info size={14} />
-          <span>Contactez l'assistance pour visiter un bien ou confirmer une réservation via Wave. Enregistrez le contact assistance pour valider votre reçu.</span>
+          <span>Obtenez directement le contact de l'agence après validation du paiement de mise en relation via Wave. Enregistrez le contact assistance pour valider votre reçu.</span>
         </div>
       </header>
 
@@ -133,18 +143,44 @@ export default function ImmobilierPage() {
                   marketData[v.vendorId]
                     .filter(p => p.nom.toLowerCase().includes(searchTerm.toLowerCase()))
                     .map(p => (
-                      <div key={p.id} className="light-product-card" onClick={() => navigate(`/product/${p.id}`)}>
-                        <div className="p-img-box">
-                          <img src={p.images?.[0] || p.imageUrl} alt={p.nom} style={{ objectFit: 'cover' }} />
-                          <div style={{ position: 'absolute', top: 5, right: 5, background: 'rgba(0,0,0,0.6)', color: 'white', padding: '2px 6px', borderRadius: '4px', fontSize: '0.6rem' }}>
-                            {p.typeBien || "Logement"}
+                      <div key={p.id} className="light-product-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                        <div onClick={() => navigate(`/product/${p.id}`)} style={{ cursor: 'pointer' }}>
+                          <div className="p-img-box">
+                            <img src={p.images?.[0] || p.imageUrl} alt={p.nom} style={{ objectFit: 'cover' }} />
+                            <div style={{ position: 'absolute', top: 5, right: 5, background: 'rgba(0,0,0,0.6)', color: 'white', padding: '2px 6px', borderRadius: '4px', fontSize: '0.6rem' }}>
+                              {p.typeBien || "Logement"}
+                            </div>
+                          </div>
+                          <div className="p-info">
+                            <p className="p-price-light" style={{ color: '#2563eb' }}>{Number(p.prix || 0).toLocaleString()} FCFA</p>
+                            <p className="p-name-light" style={{ fontWeight: '700' }}>{p.nom}</p>
+                            <p style={{ fontSize: '0.65rem', color: '#64748b', marginTop: '2px' }}>📍 {p.quartier || "Zone non spécifiée"}</p>
                           </div>
                         </div>
-                        <div className="p-info">
-                          <p className="p-price-light" style={{ color: '#2563eb' }}>{p.prix.toLocaleString()} FCFA</p>
-                          <p className="p-name-light" style={{ fontWeight: '700' }}>{p.nom}</p>
-                          <p style={{ fontSize: '0.65rem', color: '#64748b', marginTop: '2px' }}>📍 {p.quartier || "Zone non spécifiée"}</p>
-                        </div>
+
+                        {/* Bouton Remplaçant le panier */}
+                        <button 
+                          className="btn-get-agency-number"
+                          onClick={() => handleGetAgencyNumber(p, v)}
+                          style={{
+                            width: '100%',
+                            marginTop: '8px',
+                            padding: '8px 4px',
+                            background: '#2563eb',
+                            color: 'white',
+                            border: 'none',
+                            borderRadius: '8px',
+                            fontSize: '0.7rem',
+                            fontWeight: '700',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '4px',
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <PhoneCall size={12} /> Obtenir numéro agence
+                        </button>
                       </div>
                     ))
                 ) : (
@@ -167,6 +203,9 @@ export default function ImmobilierPage() {
         .location-info { font-size: 0.7rem; color: #667085; display: block; }
         .skeleton-pulse { animation: pulse 1.5s infinite; }
         @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        .btn-get-agency-number:hover {
+          background: #1d4ed8 !important;
+        }
       `}</style>
     </div>
   );

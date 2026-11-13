@@ -13,34 +13,35 @@ import "react-toastify/dist/ReactToastify.css";
 /**
  * Arrondi CFA commercial :
  * - toujours un multiple de 100
- * - toujours vers le HAUT (980 → 1000)
- * - plancher absolu : 1500 F
+ * - toujours vers le HAUT
  */
-const roundCfa = (n) => Math.max(2000, Math.ceil(Number(n) / 100) * 100);
+const roundCfa = (n, minFloor = 500) => Math.max(minFloor, Math.ceil(Number(n) / 100) * 100);
 
-/**
- * Page de négociation tarifaire assistée (tarifs fortement rehaussés).
- */
 export default function Negociation() {
   const navigate = useNavigate();
   const location = useLocation();
 
   const state = useMemo(() => location.state || {}, [location.state]);
 
-  // Nouveau prix de base de référence (ne se base plus sur l'éco)
-  const basePrice = useMemo(
-    () => Math.max(2500, Number(state.price) || Number(state.ecoPrice) || 2500),
-    [state.price, state.ecoPrice]
-  );
+  // Récupération dynamique du nom du véhicule
+  const vehicleName = useMemo(() => {
+    return state.mode || state.vehicleMode || state.vehicle || "Tarif Négociable";
+  }, [state.mode, state.vehicleMode, state.vehicle]);
 
-  // Grille de tarifs drastiquement rehaussée (que des propositions à la hausse)
+  // ✅ RÉCÉPTION STRICTE DU VRAI PRIX CALCULÉ (Distance * Taux)
+  const basePrice = useMemo(() => {
+    const rawPrice = Number(state.price) || Number(state.estimatedPrice) || Number(state.ecoPrice) || 1000;
+    return Math.max(500, rawPrice);
+  }, [state.price, state.estimatedPrice, state.ecoPrice]);
+
+  // Grille de tarifs calculée EXACTEMENT sur le prix de référence transmis
   const priceOptions = useMemo(() => {
     return [
-      { key: "base", label: "Standard", amount: roundCfa(basePrice), tone: "base", isDefault: true },
-      { key: "p20", label: "+20 %", amount: roundCfa(basePrice * 1.2), tone: "up" },
-      { key: "p40", label: "+40 %", amount: roundCfa(basePrice * 1.4), tone: "up" },
-      { key: "p60", label: "+60 %", amount: roundCfa(basePrice * 1.6), tone: "up" },
-      { key: "p80", label: "+80 %", amount: roundCfa(basePrice * 1.8), tone: "up" },
+      { key: "base", label: "Standard", amount: roundCfa(basePrice, 500), tone: "base", isDefault: true },
+      { key: "p20", label: "+20 %", amount: roundCfa(basePrice * 1.2, 500), tone: "up" },
+      { key: "p40", label: "+40 %", amount: roundCfa(basePrice * 1.4, 500), tone: "up" },
+      { key: "p60", label: "+60 %", amount: roundCfa(basePrice * 1.6, 500), tone: "up" },
+      { key: "p80", label: "+80 %", amount: roundCfa(basePrice * 1.8, 500), tone: "up" },
     ];
   }, [basePrice]);
 
@@ -50,23 +51,20 @@ export default function Negociation() {
 
   const optionsCount = wantArret ? 1 : 0;
 
-  // Si une option est cochée, on bloque le tarif Standard pour forcer une hausse
   const disabledKeys = useMemo(() => {
     if (optionsCount >= 1) return new Set(["base"]);
     return new Set();
   }, [optionsCount]);
 
-  // Le minimum autorisé ne peut plus descendre sous le prix Standard
   const minAllowed = useMemo(() => {
-    if (optionsCount >= 1) return roundCfa(basePrice * 1.2); // Minimum +20% si option
-    return roundCfa(basePrice); // Plancher = Prix Standard
+    if (optionsCount >= 1) return roundCfa(basePrice * 1.2, 500);
+    return roundCfa(basePrice, 500);
   }, [optionsCount, basePrice]);
 
   useEffect(() => {
     if (customPrice) return;
     if (disabledKeys.has(selectedKey) || !selectedKey) {
-      const fallback =
-        priceOptions.find((o) => !disabledKeys.has(o.key))?.key || "p20";
+      const fallback = priceOptions.find((o) => !disabledKeys.has(o.key))?.key || "p20";
       setSelectedKey(fallback);
     }
   }, [disabledKeys, selectedKey, customPrice, priceOptions]);
@@ -85,10 +83,6 @@ export default function Negociation() {
   };
 
   const handleConfirm = useCallback(() => {
-    if (selectedAmount < 1500) {
-      toast.error("Montant minimum absolu : 1500 F");
-      return;
-    }
     if (selectedAmount < minAllowed) {
       toast.error(
         optionsCount >= 1
@@ -101,9 +95,9 @@ export default function Negociation() {
     navigate("/confirmation", {
       state: {
         ...state,
-        price: basePrice,
-        proposedPrice: selectedAmount,
-        isNegoActive: selectedAmount !== basePrice || wantArret,
+        price: basePrice,          // Conserve le prix de référence réel
+        proposedPrice: selectedAmount, // Le prix négocié ou choisi validé
+        isNegoActive: true,
         isArrangement: true,
         wantArret,
         negotiationSource: "negociation_page",
@@ -121,10 +115,7 @@ export default function Negociation() {
     optionsCount,
   ]);
 
-  const assistHint =
-    optionsCount >= 1
-      ? "Option activée : le tarif Standard est désactivé"
-      : null;
+  const assistHint = optionsCount >= 1 ? "Option activée : le tarif Standard est désactivé" : null;
 
   return (
     <div style={S.page}>
@@ -136,7 +127,7 @@ export default function Negociation() {
             <ArrowLeft size={20} />
           </button>
           <div>
-            <p style={S.kicker}>Négociation assistée</p>
+            <p style={S.kicker}>NÉGOCIATION ASSISTÉE · {vehicleName.toUpperCase()}</p>
             <h1 style={S.title}>Votre prix</h1>
           </div>
         </header>
@@ -154,7 +145,7 @@ export default function Negociation() {
         <div style={S.refBox}>
           <Zap size={16} color="#f35416" fill="#f35416" />
           <div>
-            <p style={S.refLabel}>Référence tarifaire</p>
+            <p style={S.refLabel}>Référence tarifaire ({vehicleName})</p>
             <p style={S.refValue}>{basePrice.toLocaleString()} F CFA</p>
           </div>
         </div>
@@ -269,9 +260,7 @@ export default function Negociation() {
         <div style={S.summary}>
           <span style={S.summaryLabel}>Vous proposez</span>
           <strong style={S.summaryPrice}>{selectedAmount.toLocaleString()} F</strong>
-          {wantArret && (
-            <span style={S.summaryOpts}>Arrêt</span>
-          )}
+          {wantArret && <span style={S.summaryOpts}>Arrêt</span>}
         </div>
         <button type="button" onClick={handleConfirm} style={S.confirmBtn}>
           Valider et continuer
@@ -321,7 +310,7 @@ const S = {
     fontWeight: 800,
     letterSpacing: "0.5px",
     textTransform: "uppercase",
-    color: "#94a3b8",
+    color: "#f35416",
   },
   title: {
     margin: 0,

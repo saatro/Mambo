@@ -144,7 +144,7 @@ export default function MamboLock({ onChange, loading, size = 210 }) {
             x2={currentLine.x2}
             y2={currentLine.y2}
             stroke="#4f0991"
-            strokeWidth="4"
+            strokeWidth="3"
             strokeLinecap="round"
           />
         )}
@@ -161,11 +161,11 @@ export default function MamboLock({ onChange, loading, size = 210 }) {
               position: "absolute",
               left: dot.x - 12,
               top: dot.y - 12,
-              width: 24,
-              height: 24,
+              width: 21,
+              height: 21,
               borderRadius: "50%",
               background: isSelected ? "#4f0991" : "rgba(16, 185, 129, 0.15)",
-              border: "1px solid #4f0991",
+              border: "1px solid #94a3b8",
               cursor: "pointer",
               transition: "background 0.2s, transform 0.2s",
               transform: isSelected ? "scale(1.25)" : "scale(1)",

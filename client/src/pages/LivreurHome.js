@@ -16,8 +16,6 @@ import {
   MapPin,
   User,
 } from "lucide-react";
-import { MapContainer, TileLayer, Marker, Polyline, useMap } from "react-leaflet";
-import L from "leaflet";
 import { auth, db } from "../firebase";
 import {
   doc,
@@ -37,16 +35,18 @@ import {
   limit,
 } from "firebase/firestore";
 
+import MamboLock from "../components/MamboLock";
+import CargoTypeSelector from "../components/CargoTypeSelector";
+import WelcomeModal from "../components/WelcomeModal";
+
 import SideMenu from "../components/SideMenu";
+import PhoneVerifyGate from "../components/PhoneVerifyGate";
 import UltimateDrivingView from "../components/UltimateDrivingView";
+import useCourseRoute from "../hooks/useCourseRoute";
+import Map3D from "../components/Map3D/Map3D";
 import "./LivreurHome.css";
 
-import clientMarkerImg from "../assets/marker-client.png";
-import livreurMarkerImg from "../assets/marker-livreur.png";
-import suvMarkerImg from "../assets/marker-suv.png";
-import taxiMarkerImg from "../assets/marker-taxi.png";
-import vtcEcoMarkerImg from "../assets/marker-vct-eco.png";
-import vtcConfortMarkerImg from "../assets/marker-vtc-confort.png";
+import { getDriverMarkerIcon } from "../utils/driverIcons";
 
 // --- Envoi d'un message in-app générique ---
 async function sendInAppMessage({ receiverId, text, orderId, orderDocId, courseId, type, extraData = {} }) {
@@ -211,28 +211,6 @@ async function sendPaymentRequestToClient(mission) {
   });
 }
 
-const createCustomIcon = (iconUrl, size = [38, 38], tintColor = null) => {
-  return L.divIcon({
-    className: "custom-map-marker",
-    html: `<div style="position:relative; width:${size[0]}px; height:${size[1]}px; display:flex; align-items:center; justify-content:center;">
-      <img src="${iconUrl}" style="width:100%; height:100%; object-fit:contain; border-radius:50%; box-shadow:0 4px 12px rgba(0,0,0,0.3); border: 2px solid ${tintColor || "#ffffff"}; filter: drop-shadow(0 2px 2px rgba(0,0,0,0.2));" />
-    </div>`,
-    iconSize: size,
-    iconAnchor: [size[0] / 2, size[1] / 2],
-    popupAnchor: [0, -size[1] / 2],
-  });
-};
-
-const icons = {
-  client: createCustomIcon(clientMarkerImg, [34, 34], "#3b82f6"),
-  destination: createCustomIcon(clientMarkerImg, [36, 36], "#10b981"),
-  moto: createCustomIcon(livreurMarkerImg, [43, 43], "#10b981"),
-  suv: createCustomIcon(suvMarkerImg, [40, 40], "#0f172a"),
-  taxi: createCustomIcon(taxiMarkerImg, [40, 40], "#0f172a"),
-  eco: createCustomIcon(vtcEcoMarkerImg, [40, 40], "#0f172a"),
-  confort: createCustomIcon(vtcConfortMarkerImg, [40, 40], "#0f172a"),
-};
-
 const DEFAULT_ABIDJAN_CENTER = [5.36, -4.0083];
 const ALERT_SOUND_URL = "https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3";
 const OFFER_TIMEOUT_MS = 55 * 1000;
@@ -243,74 +221,6 @@ const PASS_FREE_PRICES = {
   abidjan: { h12: 2000, h24: 5000 },
   externe: { h12: 500, h24: 1000 },
 };
-
-function MapFitBounds({ points, panelHeight }) {
-  const map = useMap();
-  useEffect(() => {
-    if (!map) return;
-    const t = setTimeout(() => map.invalidateSize({ animate: false }), 200);
-    return () => clearTimeout(t);
-  }, [map, panelHeight]);
-
-  useEffect(() => {
-    if (!map || !points?.length) return;
-    const valid = points.filter(
-      (p) => Array.isArray(p) && p.length >= 2 && !isNaN(p[0]) && !isNaN(p[1])
-    );
-    if (valid.length === 0) return;
-
-    const h = typeof window !== "undefined" ? window.innerHeight : 700;
-    const panelRatio = Math.min(0.75, Math.max(0.25, (panelHeight || 36) / 100));
-    const bottomPad = Math.max(260, Math.round(h * panelRatio) + 24);
-    const sidePad = 36;
-    const topPad = 120;
-
-    if (valid.length === 1) {
-      const latOffset = (bottomPad / h) * 0.012;
-      map.setView([valid[0][0] - latOffset, valid[0][1]], 15, { animate: true });
-      return;
-    }
-
-    map.fitBounds(L.latLngBounds(valid), {
-      paddingTopLeft: [sidePad, topPad],
-      paddingBottomRight: [sidePad, bottomPad],
-      maxZoom: 15,
-      animate: true,
-    });
-  }, [map, points, panelHeight]);
-
-  return null;
-}
-
-function createDropoffIcon(timeLabel) {
-  const badge = timeLabel
-    ? `<div style="margin-top:4px;background:#0f172a;color:#fff;font-size:10px;font-weight:800;font-family:system-ui,sans-serif;padding:3px 8px;border-radius:10px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,0.25);">${timeLabel}</div>`
-    : "";
-  return L.divIcon({
-    html: `<div style="display:flex;flex-direction:column;align-items:center;width:64px;pointer-events:none;">
-      <div style="width:38px;height:38px;border-radius:50%;background:linear-gradient(145deg,#22c55e,#16a34a);border:3px solid #fff;box-shadow:0 4px 14px rgba(22,163,74,0.45);display:flex;align-items:center;justify-content:center;">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-          <path d="M5 21V3" stroke="white" stroke-width="2.4" stroke-linecap="round"/>
-          <path d="M5 4h12l-3 4 3 4H5" fill="white"/>
-        </svg>
-      </div>
-      <div style="width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-top:10px solid #16a34a;margin-top:-2px;"></div>
-      ${badge}
-    </div>`,
-    iconSize: [64, 78],
-    iconAnchor: [32, 58],
-    className: "",
-  });
-}
-
-function createPickupIcon() {
-  return L.divIcon({
-    html: `<div style="width:26px;height:26px;border-radius:50%;background:linear-gradient(145deg,#3b82f6,#1d4ed8);border:3px solid #fff;box-shadow:0 3px 10px rgba(37,99,235,0.4);"></div>`,
-    iconSize: [26, 26],
-    iconAnchor: [13, 13],
-    className: "",
-  });
-}
 
 const STATUS_FR = {
   pending: "En attente",
@@ -324,6 +234,27 @@ const STATUS_FR = {
   cancelled: "Annulée",
   rejected: "Refusée",
 };
+
+// Calcule l'angle en degrés entre deux points GPS pour orienter le véhicule
+function calculateBearing(start, end) {
+  if (!start || !end) return 0;
+  const [lat1, lon1] = start;
+  const [lat2, lon2] = end;
+  const dLon = (lon2 - lon1) * (Math.PI / 180);
+  const y = Math.sin(dLon) * Math.cos(lat2 * (Math.PI / 180));
+  const x =
+    Math.cos(lat1 * (Math.PI / 180)) * Math.sin(lat2 * (Math.PI / 180)) -
+    Math.sin(lat1 * (Math.PI / 180)) * Math.cos(lat2 * (Math.PI / 180)) * Math.cos(dLon);
+  let brng = Math.atan2(y, x) * (180 / Math.PI);
+  return (brng + 360) % 360;
+}
+
+// Bornes du panneau inférieur (en vh)
+const PANEL_MIN_VH = 16; // = --lh-panel-min du CSS
+const PANEL_MAX_VH = 85; // = --lh-panel-max du CSS
+// Marges de sécurité autour des marqueurs pour le cadrage de la carte (px)
+const MAP_TOP_MARGIN = 60;    // hauteur d'une épingle (44) + respiration
+const MAP_BOTTOM_MARGIN = 44; // étiquette sous l'épingle + respiration
 
 export default function LivreurHome() {
   const [courses, setCourses] = useState([]);
@@ -339,22 +270,24 @@ export default function LivreurHome() {
   const [myPos, setMyPos] = useState(DEFAULT_ABIDJAN_CENTER);
   const [userData, setUserData] = useState(null);
 
-  const [routeSegments, setRouteSegments] = useState([]);
-  const [distanceKm, setDistanceKm] = useState(0);
-  const [durationMin, setDurationMin] = useState(0);
   const [isProcessing, setIsProcessing] = useState(false);
   const [navigationMode, setNavigationMode] = useState(false);
-  const [panelHeight, setPanelHeight] = useState(36);
+  // Hauteur du panneau : "auto" (null) = s'adapte au contenu ; sinon hauteur fixée par le glisser (px)
+  const [panelFixed, setPanelFixed] = useState(null);
+  // Marges de cadrage de la carte = zone réellement masquée par l'en-tête (haut) et le panneau (bas)
+  const [mapInsets, setMapInsets] = useState({ top: MAP_TOP_MARGIN, bottom: 260 });
+  const panelRef = useRef(null);
+  const headerRef = useRef(null);
+  const mapLayerRef = useRef(null);
   const [isDragging, setIsDragging] = useState(false);
-  const [startY, setStartY] = useState(0);
-  const [startHeight, setStartHeight] = useState(36);
+  const rootRef = useRef(null); // porte les variables CSS --lh-panel-h (mesurée) et --lh-panel-fixed
+  const dragRef = useRef(null); // geste en cours : { id, startY, startH, h, raf }
 
   const [showPassModal, setShowPassModal] = useState(false);
   const [showBadgeModal, setShowBadgeModal] = useState(false);
   const [showAssistantModal, setShowAssistantModal] = useState(false);
   const [assistantSaving, setAssistantSaving] = useState(false);
   const [internalAlert, setInternalAlert] = useState(null);
-  const [currentTime, setCurrentTime] = useState(new Date());
 
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isNotifyingArrival, setIsNotifyingArrival] = useState(false);
@@ -370,13 +303,8 @@ export default function LivreurHome() {
     setTimeout(() => setInternalAlert(null), 4000);
   }, []);
 
-  useEffect(() => {
-    const timer = setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
 
-  
-   useEffect(() => {
+  useEffect(() => {
     const user = auth?.currentUser;
     if (!user) return;
 
@@ -397,7 +325,6 @@ export default function LivreurHome() {
           setDriverZoneName(data.zone || data.sectorZone);
         }
 
-        // Si déjà validé en DB ou en local, on ne montre plus du tout la modale
         const alreadyDone = data.contactSaved === true || localStorage.getItem(ASSISTANT_LS_KEY) === "true";
         if (!alreadyDone) {
           setShowAssistantModal(true);
@@ -443,21 +370,20 @@ export default function LivreurHome() {
 
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
-        const { latitude, longitude } = pos.coords;
+        const { latitude, longitude, heading } = pos.coords;
         const newPos = [latitude, longitude];
         setMyPos(newPos);
         lastUpdateRef.current = Date.now();
 
         if (auth?.currentUser && isOnline) {
           const userRef = doc(db, "users", auth.currentUser.uid);
-          setDoc(
-            userRef,
-            {
-              location: { lat: latitude, lng: longitude },
-              updatedAt: serverTimestamp(),
-            },
-            { merge: true }
-          );
+          const payload = {
+            location: { lat: latitude, lng: longitude },
+            updatedAt: serverTimestamp(),
+          };
+          // Cap réel du véhicule (seulement quand le GPS le fournit) : le client voit l'icône orientée
+          if (Number.isFinite(heading)) payload.rotation = Math.round(heading);
+          setDoc(userRef, payload, { merge: true }).catch((e) => console.warn("Position non publiée:", e?.message));
         }
       },
       (err) => {
@@ -596,122 +522,6 @@ export default function LivreurHome() {
 
     return vt === lt || vid.includes(lt);
   }, []);
-
-  useEffect(() => {
-    if (!mission) {
-      setRouteSegments([]);
-      return;
-    }
-
-    let cancelled = false;
-    const hasPickup =
-      mission.pickupLocation?.lat != null && mission.pickupLocation?.lng != null;
-    const hasDropoff =
-      mission.dropoffLocation?.lat != null &&
-      mission.dropoffLocation?.lng != null;
-
-    async function fetchLeg(start, end) {
-      try {
-        const url = `https://router.project-osrm.org/route/v1/driving/${start[1]},${start[0]};${end[1]},${end[0]}?overview=full&geometries=geojson`;
-        const res = await fetch(url);
-        const data = await res.json();
-        if (data.routes?.[0]) {
-          const coords = data.routes[0].geometry.coordinates.map((c) => [
-            c[1],
-            c[0],
-          ]);
-          return {
-            positions: coords,
-            distance: data.routes[0].distance / 1000,
-            duration: data.routes[0].duration / 60,
-          };
-        }
-      } catch (_) {}
-      return {
-        positions: [start, end],
-        distance: null,
-        duration: null,
-      };
-    }
-
-    (async () => {
-      const segments = [];
-      let totalKm = 0;
-      let totalMin = 0;
-
-      if (
-        myPos &&
-        hasPickup &&
-        [
-          "pending",
-          "offering",
-          "accepted",
-          "arrived_at_pickup",
-          "ready_for_pickup",
-        ].includes(mission.status)
-      ) {
-        const leg = await fetchLeg(myPos, [
-          Number(mission.pickupLocation.lat),
-          Number(mission.pickupLocation.lng),
-        ]);
-        segments.push({
-          positions: leg.positions,
-          color: "#6366f1",
-          dashArray: "10, 10",
-        });
-        if (leg.distance) totalKm += leg.distance;
-        if (leg.duration) totalMin += leg.duration;
-      }
-
-      if (hasPickup && hasDropoff) {
-        const leg = await fetchLeg(
-          [
-            Number(mission.pickupLocation.lat),
-            Number(mission.pickupLocation.lng),
-          ],
-          [
-            Number(mission.dropoffLocation.lat),
-            Number(mission.dropoffLocation.lng),
-          ]
-        );
-        segments.push({
-          positions: leg.positions,
-          color: "#10b981",
-          dashArray: null,
-        });
-        if (leg.distance) totalKm += leg.distance;
-        if (leg.duration) totalMin += leg.duration;
-      }
-
-      if (myPos && hasDropoff && (mission.status === "in_transit" || mission.status === "arrived_at_client")) {
-        const leg = await fetchLeg(myPos, [
-          Number(mission.dropoffLocation.lat),
-          Number(mission.dropoffLocation.lng),
-        ]);
-        segments.length = 0;
-        segments.push({
-          positions: leg.positions,
-          color: "#10b981",
-          dashArray: null,
-        });
-        totalKm = leg.distance || 0;
-        totalMin = leg.duration || 0;
-      }
-
-      if (cancelled) return;
-      setRouteSegments(segments);
-      setDistanceKm(
-        totalKm > 0 ? Number(totalKm.toFixed(1)) : Number(mission.distance || 0)
-      );
-      setDurationMin(
-        totalMin > 0 ? Math.ceil(totalMin) : Number(mission.duration || 0)
-      );
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [mission, myPos]);
 
   useEffect(() => {
     const linkedOrderId = mission?.orderId || mission?.linkedOrderId;
@@ -873,28 +683,8 @@ export default function LivreurHome() {
     ? PASS_FREE_PRICES.externe
     : PASS_FREE_PRICES.abidjan;
 
-  const getDriverIcon = () => {
-    switch (livreurVehicle) {
-      case "suv":
-      case "camion":
-        return icons.suv;
-      case "taxi":
-      case "hustle":
-      case "pieton":
-      case "piéton":
-      case "bicyclette":
-        return icons.taxi;
-      case "eco":
-      case "vtc":
-      case "cargo":
-        return icons.eco;
-      case "confort":
-        return icons.confort;
-      case "moto":
-      default:
-        return icons.moto;
-    }
-  };
+  // Même fonction que celle utilisée par la carte du client : le client voit le même véhicule
+  const getDriverIconUrl = () => getDriverMarkerIcon(livreurVehicle, userData?.modeVtc);
 
   const toggleOnlineStatus = async () => {
     if (!auth?.currentUser) {
@@ -904,10 +694,10 @@ export default function LivreurHome() {
     try {
       setLoadingStatus(true);
       const newStatus = !isOnline;
-      await updateDoc(doc(db, "users", auth.currentUser.uid), {
-        isOnline: newStatus,
-        updatedAt: serverTimestamp(),
-      });
+      const payload = { isOnline: newStatus, updatedAt: serverTimestamp() };
+      // En passant "en ligne", publie tout de suite la position : le client voit le livreur immédiatement
+      if (newStatus && myPos) payload.location = { lat: myPos[0], lng: myPos[1] };
+      await updateDoc(doc(db, "users", auth.currentUser.uid), payload);
       setIsOnline(newStatus);
       showAlert(`Statut : ${newStatus ? "En ligne" : "Hors ligne"}`, "success");
     } catch (e) {
@@ -918,47 +708,85 @@ export default function LivreurHome() {
     }
   };
 
-  const handleDragStart = (e) => {
-    e.preventDefault();
-    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-    setIsDragging(true);
-    setStartY(clientY);
-    setStartHeight(panelHeight);
+  // --- Glissement du panneau : continu, 1 pour 1 avec le doigt, sans saut au relâchement ---
+  // Pendant le geste, la hauteur est écrite directement dans le DOM (variable CSS, 1 fois par image) :
+  // aucun re-rendu de la page ni de la carte. L'état React n'est mis à jour qu'à la fin.
+  const applyPanelHeight = (px) => {
+    rootRef.current?.style.setProperty("--lh-panel-fixed", `${px}px`);
   };
 
-  useEffect(() => {
-    if (!isDragging) return;
+  const handleDragStart = (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId); // les mouvements suivent même hors de la poignée
+    // On part de la hauteur réellement affichée (auto ou fixée) : aucun saut au début du geste
+    const startH = panelRef.current?.getBoundingClientRect().height || 0;
+    applyPanelHeight(startH);
+    dragRef.current = { id: e.pointerId, startY: e.clientY, startH, h: startH, raf: 0 };
+    setIsDragging(true);
+  };
 
-    const onMove = (e) => {
-      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-      if (clientY == null) return;
-      const deltaY = startY - clientY;
-      let newHeight = startHeight + (deltaY / window.innerHeight) * 100;
-      newHeight = Math.min(55, Math.max(18, newHeight));
-      setPanelHeight(newHeight);
-    };
-    const onEnd = () => {
-      setIsDragging(false);
-      setPanelHeight((h) => {
-        if (h < 21) return 25;
-        if (h < 24) return 34;
-        if (h < 33) return 34;
-        return 40 + Math.min(21, h - 25);
+  const handleDragMove = (e) => {
+    const d = dragRef.current;
+    if (!d || e.pointerId !== d.id) return;
+    const vh = window.innerHeight;
+    d.h = Math.min(
+      (PANEL_MAX_VH / 100) * vh,
+      Math.max((PANEL_MIN_VH / 100) * vh, d.startH + (d.startY - e.clientY))
+    );
+    if (!d.raf) {
+      d.raf = requestAnimationFrame(() => {
+        d.raf = 0;
+        applyPanelHeight(d.h);
       });
+    }
+  };
+
+  const handleDragEnd = (e) => {
+    const d = dragRef.current;
+    if (!d || e.pointerId !== d.id) return;
+    dragRef.current = null;
+    if (d.raf) cancelAnimationFrame(d.raf);
+    applyPanelHeight(d.h); // dernière position exacte, sans arrondi ni "snap"
+    setPanelFixed(d.h);
+    setIsDragging(false);
+  };
+
+  // Mesure la zone réellement visible de la carte (sous l'en-tête, au-dessus du panneau).
+  // Le cadrage de la carte s'y adapte : si le panneau grandit (nouvelle étape, contenu plus long),
+  // les marqueurs restent visibles sans être cachés dessous.
+  useEffect(() => {
+    const measure = () => {
+      const mapEl = mapLayerRef.current;
+      const panelEl = panelRef.current;
+      if (!mapEl || !panelEl) return;
+      const m = mapEl.getBoundingClientRect();
+      const p = panelEl.getBoundingClientRect();
+      const h = headerRef.current?.getBoundingClientRect();
+      rootRef.current?.style.setProperty("--lh-panel-h", `${Math.round(p.height)}px`); // alerte collée au panneau
+      if (dragRef.current) return; // pas de recadrage pendant le geste : une seule mise à jour au relâchement
+      const top = Math.round(Math.max(0, (h ? h.bottom : m.top) - m.top) + MAP_TOP_MARGIN);
+      const bottom = Math.round(Math.max(0, m.bottom - p.top) + MAP_BOTTOM_MARGIN);
+      setMapInsets((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }));
     };
 
-    window.addEventListener("mousemove", onMove, { passive: false });
-    window.addEventListener("mouseup", onEnd);
-    window.addEventListener("touchmove", onMove, { passive: false });
-    window.addEventListener("touchend", onEnd);
-
+    measure();
+    const els = [panelRef.current, headerRef.current].filter(Boolean);
+    let ro = null;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(measure);
+      els.forEach((el) => ro.observe(el));
+    }
+    window.addEventListener("resize", measure);
     return () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onEnd);
-      window.removeEventListener("touchmove", onMove);
-      window.removeEventListener("touchend", onEnd);
+      ro?.disconnect();
+      window.removeEventListener("resize", measure);
     };
-  }, [isDragging, startY, startHeight]);
+  }, [navigationMode, panelFixed, isDragging]);
+
+  // À chaque nouvelle étape de la course, le panneau se recale sur son contenu
+  useEffect(() => {
+    setPanelFixed(null);
+  }, [mission?.id, mission?.status]);
 
   const price = Number(
     mission?.proposedPrice ?? mission?.price ?? mission?.finalPrice ?? 0
@@ -1121,6 +949,7 @@ export default function LivreurHome() {
         msgText = "Votre livreur a récupéré votre colis et est maintenant en route pour la livraison.";
         mappedOrderStatus = "in_transit";
       } else if (newStatus === "arrived_at_client") {
+        msgText = "Le livreur est arrivé chez le client.";
         mappedOrderStatus = "arrived_at_client";
       } else if (newStatus === "completed") {
         msgText = "Votre commande a été livrée avec succès ! Merci pour votre confiance.";
@@ -1199,54 +1028,154 @@ export default function LivreurHome() {
     }
   };
 
-  if (navigationMode && mission) {
-    const navRoute =
-      routeSegments.length > 0
-        ? routeSegments.flatMap((s) => s.positions || [])
-        : [];
+  // Positions de la course : ramassage ET destination (livraison) sont toujours distincts
+  const toPos = (loc) => {
+    if (!loc || loc.lat == null || loc.lng == null) return null;
+    const lat = Number(loc.lat);
+    const lng = Number(loc.lng);
+    return Number.isFinite(lat) && Number.isFinite(lng) ? [lat, lng] : null;
+  };
+  // Itinéraire complet tenu à jour : tronçon en cours + tronçon suivant (ramassage → livraison)
+  const {
+    segments: routeSegments,
+    liveRoute,
+    nextRoute,
+    distanceKm,
+    durationMin,
+  } = useCourseRoute(mission, myPos);
 
-    const destLabel =
-      mission.destination ||
-      mission.dropoffAddress ||
-      mission.pickupAddress ||
-      "la destination";
+  const pickupPoint = toPos(mission?.pickupLocation);
+  const dropoffPoint = toPos(mission?.dropoffLocation);
+  // Une fois le colis récupéré, il ne reste que la livraison à afficher
+  const pickupDone = mission?.status === "in_transit" || mission?.status === "arrived_at_client";
+  const mapPickupPos = pickupDone ? null : pickupPoint;
+  // Prochain point à rejoindre : ramassage tant que le colis n'est pas récupéré, sinon la destination
+  const nextStopPos = pickupDone ? dropoffPoint : (pickupPoint || dropoffPoint);
+
+  // La navigation 3D n'a plus de sens sans course (terminée, annulée, reprise par un autre) : on revient à l'accueil
+  useEffect(() => {
+    if (!mission) setNavigationMode(false);
+  }, [mission]);
+
+    // --- SI LA NAVIGATION 3D EST LANCÉE (UltimateDrivingView) ---
+  if (navigationMode && mission) {
+    const destLabel = pickupDone
+      ? mission.destination || mission.dropoffAddress || "la destination"
+      : mission.pickupAddress || mission.departAdresse || "le point de ramassage";
+
+    // Boutons d'étape et infos de course affichés dans la vue navigation (mêmes règles que le panneau de l'accueil)
+    const commissionBlocked =
+      (mission.status === "arrived_at_pickup" || mission.status === "ready_for_pickup") &&
+      needsCommission &&
+      !commissionPaid &&
+      !mission?.paymentVerified;
+
+    const navActions = [];
+    if (mission.status === "accepted") {
+      navActions.push({
+        key: "arrived_pickup",
+        label: "Arrivé au ramassage",
+        variant: "indigo",
+        onClick: handleNotifyArrivalAndRequestCommission,
+        disabled: isNotifyingArrival || isProcessing,
+        loading: isNotifyingArrival,
+      });
+    }
+    if (mission.status === "arrived_at_pickup" || mission.status === "ready_for_pickup") {
+      navActions.push({
+        key: "start_delivery",
+        label: "Démarrer la livraison",
+        variant: commissionBlocked ? "locked" : "blue",
+        onClick: (e) => updateMissionStatus("in_transit", e),
+        disabled: isProcessing || commissionBlocked,
+        loading: isProcessing,
+      });
+    }
+    if (mission.status === "in_transit") {
+      navActions.push({
+        key: "arrived_client",
+        label: "Arrivé chez le client",
+        variant: "amber",
+        onClick: (e) => updateMissionStatus("arrived_at_client", e),
+        disabled: isProcessing,
+        loading: isProcessing,
+      });
+    }
+    if (mission.status === "arrived_at_client") {
+      navActions.push({
+        key: "complete",
+        label: "Confirmer la remise & terminer",
+        variant: articlePaymentValidated ? "success" : "locked",
+        onClick: (e) => updateMissionStatus("completed", e),
+        disabled: isProcessing || !articlePaymentValidated,
+        loading: isProcessing,
+      });
+    }
+
+    let navNotice = null;
+    if (commissionBlocked) {
+      navNotice = { tone: "warn", text: "Enregistrez le contact assistance et envoyez le reçu complet Wave pour valider le paiement." };
+    } else if (mission.status === "arrived_at_client") {
+      navNotice = articlePaymentValidated
+        ? { tone: "ok", text: "Paiement du client validé. Vous pouvez remettre la commande." }
+        : { tone: "warn", text: "En attente de la validation du reçu Wave… Le bouton s'activera automatiquement." };
+    }
+    // Les retours d'action (succès / erreur) s'affichent aussi dans la vue navigation
+    if (internalAlert?.message) {
+      navNotice = { tone: internalAlert.type === "success" ? "ok" : "warn", text: internalAlert.message };
+    }
+
+    const navCourseInfo = {
+      statusLabel: STATUS_FR[mission.status] || String(mission.status || "").replace(/_/g, " "),
+      price,
+      stopLabel: pickupDone ? "Destination client" : "Ramassage",
+      clientName: mission.thirdPartyName || mission.clientName || mission.nomClient || "",
+      phone: mission.clientPhone || mission.clientTel || mission.telephoneClient || mission.thirdPartyPhone || "",
+      modeLabel: mission.courseMode || mission.mode || "",
+    };
 
     return (
       <UltimateDrivingView
-        vehiclePosition={myPos}
-        route={navRoute}
+        userPos={myPos}
+        destPos={nextStopPos}
+        finalDestPos={dropoffPoint}
+        route={liveRoute}
+        nextRoute={pickupDone ? [] : nextRoute}
         remainingDistance={distanceKm}
         estimatedTime={durationMin}
         vehicleType={livreurVehicle}
-        courseMode={mission.courseMode || mission.mode || ""}
+        courseMode={mission.courseMode || mission.mode || userData?.modeVtc || ""}
         destinationLabel={destLabel}
+        courseInfo={navCourseInfo}
+        actions={navActions}
+        notice={navNotice}
         onClose={() => setNavigationMode(false)}
       />
     );
   }
 
-  const mapPoints = [
-    myPos,
-    mission?.pickupLocation?.lat != null
-      ? [
-          Number(mission.pickupLocation.lat),
-          Number(mission.pickupLocation.lng),
-        ]
-      : null,
-    mission?.dropoffLocation?.lat != null
-      ? [
-          Number(mission.dropoffLocation.lat),
-          Number(mission.dropoffLocation.lng),
-        ]
-      : null,
-  ].filter((p) => Array.isArray(p) && p.length >= 2 && !isNaN(p[0]) && !isNaN(p[1]));
+  // Détermine le point vers lequel orienter le véhicule (prochain point de la route ou prochain arrêt)
+  const nextTargetPoint = routeSegments?.[0]?.positions?.[1] || routeSegments?.[0]?.positions?.[0] || nextStopPos;
+  const driverRotation = myPos && nextTargetPoint ? calculateBearing(myPos, nextTargetPoint) : 0;
+
+  const driversList = myPos ? [{ 
+    id: "driver", 
+    lat: myPos[0], 
+    lng: myPos[1], 
+    iconUrl: getDriverIconUrl(),
+    rotation: driverRotation // Angle calculé dynamiquement suivant la route
+  }] : [];
 
   return (
-    <div className="relative w-full h-screen overflow-hidden livreur-home-root bg-slate-100">
+    <div
+      ref={rootRef}
+      className="livreur-home-root"
+      style={panelFixed != null ? { "--lh-panel-fixed": `${panelFixed}px` } : undefined}
+    >
       <SideMenu isOpen={isMenuOpen} onClose={() => setIsMenuOpen(false)} />
 
       {/* HEADER INTÉGRÉ AVEC TOUS LES BADGES & BOUTON ASSISTANCE WAVE */}
-      <div className="premium-header">
+      <div className="premium-header" ref={headerRef}>
         <button
           type="button"
           className="back-btn"
@@ -1256,131 +1185,73 @@ export default function LivreurHome() {
           <Menu size={20} />
         </button>
 
-        <h1>ESPACE LIVREUR MAMBO</h1>
+        <h2>ESPACE LIVREUR MAMBO</h2>
         <p>Gestion en direct des courses partenaires</p>
 
-        {/* CONTENEUR DES BADGES & ACTIONS DANS LE HEADER */}
-        <div className="flex flex-wrap items-center justify-center gap-2 mt-3">
-          {/* Badge Solde */}
-          <div className="flex items-center gap-1.5 bg-white/15 backdrop-blur-md px-2.5 py-1 rounded-xl border border-white/20 text-white">
-            <Wallet size={13} className="text-emerald-400" />
-            <span className="text-[11px] font-black">
+        <div className="lh-header-badges">
+          <div className="lh-badge">
+            <Wallet size={13} className="lh-badge-icon lh-badge-icon--solde" />
+            <span className="lh-badge-value">
               {(userData?.solde || 0).toLocaleString()} F
             </span>
           </div>
 
-          {/* Badge Jetons */}
-          <div className="flex items-center gap-1.5 bg-white/15 backdrop-blur-md px-2.5 py-1 rounded-xl border border-white/20 text-white">
-            <Coins size={13} className="text-amber-300" />
-            <span className="text-[11px] font-black">
+          <div className="lh-badge">
+            <Coins size={13} className="lh-badge-icon lh-badge-icon--jeton" />
+            <span className="lh-badge-value">
               {userData?.jetons || 0}
             </span>
           </div>
 
-          {/* Bouton En ligne / Hors ligne */}
           <button
             onClick={toggleOnlineStatus}
             disabled={loadingStatus}
-            className={`px-3 py-1 rounded-xl font-bold text-[9px] shadow-md border transition-all active:scale-95 flex items-center gap-1 ${
-              isOnline
-                ? "bg-emerald-600 text-white border-emerald-500"
-                : "bg-slate-800 text-slate-300 border-slate-700"
-            }`}
+            className={`lh-status-btn ${isOnline ? "is-online" : "is-offline"}`}
           >
             <Power size={11} /> {isOnline ? "EN LIGNE" : "HORS LIGNE"}
           </button>
 
-          {/* Bouton Pass Gratuit */}
           <button
             onClick={() => setShowPassModal(true)}
-            className={`px-3 py-1 rounded-xl font-bold text-[9px] shadow-md flex items-center gap-1 transition-all active:scale-95 backdrop-blur-md ${
-              isFreeModeActive()
-                ? "bg-emerald-600 text-white border border-emerald-400"
-                : "bg-yellow-600 text-white border border-yellow-400"
-            }`}
+            className={`lh-pass-btn ${isFreeModeActive() ? "is-active" : "is-inactive"}`}
           >
             <Zap size={11} fill={isFreeModeActive() ? "white" : "none"} />
             {isFreeModeActive() ? "PASS ACTIF" : "PASS GRATUIT"}
           </button>
-
-          {/* BOUTON ASSISTANCE WAVE (Accès direct permanent) */}
-          <button
-            onClick={() => {
-              const text = encodeURIComponent(
-                "Bonjour Mambo, je souhaite enregistrer le contact assistance pour mes validations Wave et l'envoi de mon reçu complet."
-              );
-              window.open(`https://wa.me/225${ADMIN_PHONE}?text=${text}`, "_blank");
-            }}
-            className="flex items-center gap-1 px-3 py-1 text-[10px] font-black text-white uppercase bg-emerald-600 border border-emerald-400 rounded-xl shadow-md transition-all active:scale-95"
-            title="Enregistrer l'assistance Wave"
-          >
-            <Phone size={12} /> Assistance Wave
-          </button>
         </div>
       </div>
 
-      <div className="absolute inset-0 z-0" style={{ top: "111px" }}>
-        <MapContainer
-          center={myPos}
-          zoom={14}
-          zoomControl={false}
-          style={{ height: "100%", width: "100%" }}
-        >
-          <TileLayer 
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" 
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-          />
-          <MapFitBounds points={mapPoints} panelHeight={panelHeight} />
-          <Marker position={myPos} icon={getDriverIcon()} zIndexOffset={1000} />
-          {mission?.pickupLocation?.lat != null && (
-            <Marker
-              position={[
-                Number(mission.pickupLocation.lat),
-                Number(mission.pickupLocation.lng),
-              ]}
-              icon={createPickupIcon()}
-              zIndexOffset={800}
-            />
-          )}
-          {mission?.dropoffLocation?.lat != null && (
-            <Marker
-              position={[
-                Number(mission.dropoffLocation.lat),
-                Number(mission.dropoffLocation.lng),
-              ]}
-              icon={createDropoffIcon(
-                durationMin > 0 ? `~${durationMin} min` : "Arrivée"
-              )}
-              zIndexOffset={900}
-            />
-          )}
-          {routeSegments.map((seg, i) => (
-            <Polyline
-              key={i}
-              positions={seg.positions}
-              pathOptions={{
-                color: seg.color,
-                weight: 5,
-                dashArray: seg.dashArray || null,
-              }}
-            />
-          ))}
-        </MapContainer>
+      {/* CARTE 3D INTERACTIVE EN FOND */}
+      <div className="lh-map-layer" ref={mapLayerRef}>
+        <Map3D
+          userPos={myPos} // Position actuelle du livreur
+          pickupPos={mapPickupPos}   // Point de ramassage (disparaît une fois le colis récupéré)
+          pickupBadge={mapPickupPos ? "Ramassage" : ""}
+          destPos={dropoffPoint}     // Destination de livraison : toujours visible
+          destBadge={dropoffPoint ? "Livraison" : ""}
+          route={routeSegments.flatMap((s) => s.positions || [])}
+          drivers={driversList}
+          routeColor="#10b981"
+          fitToDrivers={true}
+          followEnabled={true}
+          controlsTopOffset={20}
+          topInset={mapInsets.top}
+          bottomInset={mapInsets.bottom}
+          pitch={0}
+        />
       </div>
 
+      {/* ✅ MODAL ASSISTANT EN PREMIER (avant la vérification du numéro) */}
       {showAssistantModal && (
-        <div
-          className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-slate-900/85 backdrop-blur-sm"
-          style={{ zIndex: 80 }}
-        >
-          <div className="w-full max-w-sm p-6 text-center bg-white shadow-2xl rounded-3xl">
-            <div className="flex items-center justify-center w-16 h-16 mx-auto mb-4 bg-emerald-50 rounded-2xl">
-              <ShieldCheck size={32} className="text-emerald-600" />
+        <div className="lh-overlay lh-overlay--assistant">
+          <div className="lh-modal-card lh-modal-card--center">
+            <div className="lh-assist-icon">
+              <ShieldCheck size={32} className="lh-assist-shield" />
             </div>
-            <h3 className="mb-2 text-lg font-black text-slate-900">
+            <h3 className="lh-assist-title">
               Dernière étape requise
             </h3>
-            <p className="mb-5 text-xs leading-relaxed text-slate-500">
+            <p className="lh-assist-text">
               Pour recevoir les alertes de courses et valider vos paiements Wave
               (Pass Gratuit, solde), enregistrez le contact assistant Mambo sur
               WhatsApp. Cela lie votre numéro au bot de manière sécurisée.
@@ -1389,12 +1260,11 @@ export default function LivreurHome() {
               type="button"
               onClick={handleRegisterAssistant}
               disabled={assistantSaving}
-              className="flex items-center justify-center w-full gap-2 py-3.5 text-sm font-black text-white uppercase rounded-2xl disabled:opacity-60"
-              style={{ background: assistantSaving ? "#10b981" : "#25d366" }}
+              className={`lh-assist-cta ${assistantSaving ? "is-saving" : ""}`}
             >
               {assistantSaving ? (
                 <>
-                  <Loader2 size={18} className="animate-spin" /> Redirection...
+                  <Loader2 size={18} className="lh-spin" /> Redirection...
                 </>
               ) : (
                 <>
@@ -1408,7 +1278,7 @@ export default function LivreurHome() {
                 localStorage.setItem(ASSISTANT_LS_KEY, "true");
                 setShowAssistantModal(false);
               }}
-              className="w-full mt-3 text-[11px] font-bold text-slate-400 uppercase"
+              className="lh-assist-later"
             >
               Plus tard
             </button>
@@ -1416,24 +1286,27 @@ export default function LivreurHome() {
         </div>
       )}
 
+      {/* Vérification du numéro WhatsApp : ne s'affiche qu'après la modal assistant */}
+      {!showAssistantModal && <PhoneVerifyGate userData={userData} />}
+
       {showBadgeModal && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="w-full max-w-sm p-6 bg-white shadow-2xl rounded-3xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-black text-slate-900">
+        <div className="lh-overlay lh-overlay--modal">
+          <div className="lh-modal-card">
+            <div className="lh-modal-head">
+              <h3 className="lh-modal-title">
                 Mon Badge QR Livreur
               </h3>
               <button
                 onClick={() => setShowBadgeModal(false)}
-                className="p-2 rounded-full text-slate-400"
+                className="lh-modal-close"
               >
                 <X size={20} />
               </button>
             </div>
-            
+
             <button
               onClick={() => setShowBadgeModal(false)}
-              className="w-full py-3 text-xs font-black text-white uppercase bg-slate-900 rounded-xl"
+              className="lh-modal-btn lh-modal-btn--dark"
             >
               Fermer
             </button>
@@ -1442,36 +1315,36 @@ export default function LivreurHome() {
       )}
 
       {showPassModal && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-          <div className="w-full max-w-sm p-6 bg-white shadow-2xl rounded-3xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-black text-slate-900">
+        <div className="lh-overlay lh-overlay--modal">
+          <div className="lh-modal-card">
+            <div className="lh-modal-head">
+              <h3 className="lh-modal-title">
                 Pass Gratuit Livreur
               </h3>
               <button
                 onClick={() => setShowPassModal(false)}
-                className="p-2 rounded-full text-slate-400"
+                className="lh-modal-close"
               >
                 <X size={20} />
               </button>
             </div>
 
-            <div className="p-4 mb-4 border border-indigo-100 rounded-2xl bg-indigo-50">
-              <div className="flex items-center gap-3 mb-2">
-                <Zap size={24} className="text-indigo-600 fill-indigo-600" />
+            <div className="lh-pass-status">
+              <div className="lh-pass-status-row">
+                <Zap size={24} className="lh-pass-zap" />
                 <div>
-                  <h4 className="text-xs font-black text-indigo-900 uppercase">
+                  <h4 className="lh-pass-status-title">
                     Statut du Pass
                   </h4>
-                  <p className="text-xs font-bold text-indigo-700">
+                  <p className="lh-pass-status-value">
                     {isFreeModeActive() ? "Actuellement Actif" : "Inactif"}
                   </p>
                 </div>
               </div>
-              <p className="text-[11px] leading-relaxed text-indigo-600">
+              <p className="lh-pass-note">
                 Sans commission sur les livraisons pendant la durée du Pass.
                 {isExterneZone() && (
-                  <span className="block mt-1 font-bold text-emerald-700">
+                  <span className="lh-pass-extern">
                     Tarif zone externe appliqué
                   </span>
                 )}
@@ -1479,23 +1352,23 @@ export default function LivreurHome() {
             </div>
 
             {!isFreeModeActive() && (
-              <div className="mb-4 space-y-2">
-                <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+              <div className="lh-pass-prices">
+                <p className="lh-pass-hint">
                   Enregistrez le contact assistance, payez sur Wave et envoyez le reçu complet
                 </p>
-                <div className="flex items-center justify-between w-full px-4 py-3 border border-slate-200 rounded-xl bg-slate-50">
-                  <span className="text-xs font-black text-slate-800">
+                <div className="lh-pass-row">
+                  <span className="lh-pass-row-label">
                     12 heures
                   </span>
-                  <span className="text-sm font-black text-indigo-600">
+                  <span className="lh-pass-row-price">
                     {passPrices.h12.toLocaleString()} F
                   </span>
                 </div>
-                <div className="flex items-center justify-between w-full px-4 py-3 border border-slate-200 rounded-xl bg-slate-50">
-                  <span className="text-xs font-black text-slate-800">
+                <div className="lh-pass-row">
+                  <span className="lh-pass-row-label">
                     24 heures
                   </span>
-                  <span className="text-sm font-black text-indigo-600">
+                  <span className="lh-pass-row-price">
                     {passPrices.h24.toLocaleString()} F
                   </span>
                 </div>
@@ -1504,7 +1377,7 @@ export default function LivreurHome() {
 
             <button
               onClick={() => setShowPassModal(false)}
-              className="w-full py-3 text-xs font-black text-white uppercase bg-indigo-600 rounded-xl"
+              className="lh-modal-btn lh-modal-btn--indigo"
             >
               {isFreeModeActive() ? "Compris" : "Fermer"}
             </button>
@@ -1512,68 +1385,66 @@ export default function LivreurHome() {
         </div>
       )}
 
-      <div
-        className={`livreur-bottom-panel ${isDragging ? "is-dragging" : ""}`}
-        style={{ height: `${panelHeight}vh` }}
-      >
-        {internalAlert && (
-          <div
-            className={`absolute -top-16 left-4 right-4 p-4 rounded-2xl shadow-2xl flex items-center gap-3 z-[110] ${
-              internalAlert.type === "success"
-                ? "bg-emerald-600 text-white"
-                : "bg-slate-900 text-white"
-            }`}
-          >
-            {internalAlert.type === "success" ? (
-              <CheckCircle2 size={20} />
-            ) : (
-              <AlertCircle size={20} className="text-amber-400" />
-            )}
-            <span className="text-sm font-bold">{internalAlert.message}</span>
-          </div>
-        )}
-
+      {/* ALERTE : affichée au-dessus du panneau (en dehors de lui, car il masque ce qui déborde) */}
+      {internalAlert && (
         <div
-          className="flex flex-col items-center py-3.5 cursor-grab active:cursor-grabbing select-none touch-none livreur-panel-handle"
-          onMouseDown={handleDragStart}
-          onTouchStart={handleDragStart}
-          style={{ touchAction: "none" }}
+          className={`lh-alert ${internalAlert.type === "success" ? "is-success" : "is-info"}`}
         >
-          <div className="w-12 h-1.5 bg-slate-300 rounded-full" />
-          <span className="mt-1 text-[9px] font-bold text-slate-400 uppercase tracking-wider">
+          {internalAlert.type === "success" ? (
+            <CheckCircle2 size={20} />
+          ) : (
+            <AlertCircle size={20} className="lh-alert-icon" />
+          )}
+          <span className="lh-alert-text">{internalAlert.message}</span>
+        </div>
+      )}
+
+      {/* PANNEAU INFÉRIEUR */}
+      <div
+        ref={panelRef}
+        className={`livreur-bottom-panel ${isDragging ? "is-dragging" : ""} ${
+          isDragging || panelFixed != null ? "" : "is-auto"
+        }`}
+      >
+        <div
+          className="livreur-panel-handle"
+          onPointerDown={handleDragStart}
+          onPointerMove={handleDragMove}
+          onPointerUp={handleDragEnd}
+          onPointerCancel={handleDragEnd}
+        >
+          <div className="lh-handle-grip" />
+          <span className="lh-handle-label">
             Glisser
           </span>
         </div>
 
-        <div className="h-full px-6 pb-24 overflow-y-auto livreur-panel-scroll">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2">
-              <h3 className="m-0 text-sm font-black tracking-wider uppercase text-slate-800">
+        <div className="livreur-panel-scroll">
+          <div className="lh-driver-head">
+            <div className="lh-driver-id">
+              <h3 className="lh-driver-name">
                 {livreurName}
               </h3>
-              <span className="flex items-center gap-1 text-[11px] font-black text-emerald-600 uppercase tracking-wider bg-emerald-50 px-2 py-0.5 rounded-md">
+              <span className="lh-zone-badge">
                 <ShieldCheck size={12} /> {driverZoneName}
               </span>
             </div>
-            <span className="text-[10px] font-bold text-slate-400">
-              {currentTime.toLocaleTimeString()}
-            </span>
           </div>
 
           {mission &&
           (mission.status === "pending" || mission.status === "offering") ? (
-            <div className="p-4 mb-4 border bg-amber-50 border-amber-200 rounded-2xl">
-              <h4 className="mb-1 text-sm font-black text-amber-900">
+            <div className="lh-offer">
+              <h4 className="lh-offer-title">
                 {isNegoMission
                   ? "Livraison négociée !"
                   : "Nouvelle proposition de livraison !"}
               </h4>
-              <p className="mb-2 text-xs text-amber-700">
+              <p className="lh-offer-text">
                 {isNegoMission ? (
                   <>
                     Client propose <strong>{price.toLocaleString()} F</strong>
                     {basePrice > 0 && basePrice !== price && (
-                      <span className="text-amber-600">
+                      <span className="lh-offer-ref">
                         {" "}
                         (réf. {basePrice.toLocaleString()} F)
                       </span>
@@ -1586,35 +1457,35 @@ export default function LivreurHome() {
               </p>
 
               {(mission.courseMode || mission.mode) && (
-                <span className="inline-block px-2 py-1 mb-2 text-[10px] font-black uppercase rounded-lg bg-slate-100 text-slate-700">
+                <span className="lh-chip lh-chip--mode">
                   {mission.courseMode || mission.mode}
                 </span>
               )}
 
               {isNegoMission && (
-                <div className="flex flex-wrap gap-2 mb-3">
+                <div className="lh-chips">
                   {mission.wantClim && (
-                    <span className="px-2 py-1 text-[10px] font-black uppercase rounded-lg bg-sky-100 text-sky-700">
+                    <span className="lh-chip lh-chip--sky">
                       ❄️ Climatisation
                     </span>
                   )}
                   {mission.wantArret && (
-                    <span className="px-2 py-1 text-[10px] font-black uppercase rounded-lg bg-orange-100 text-orange-700">
+                    <span className="lh-chip lh-chip--orange">
                       📍 Arrêt(s)
                     </span>
                   )}
-                  <span className="px-2 py-1 text-[10px] font-black uppercase rounded-lg bg-indigo-100 text-indigo-700">
+                  <span className="lh-chip lh-chip--indigo">
                     Négociation
                   </span>
                 </div>
               )}
 
               {otherPendingCourses.length > 0 && (
-                <div className="p-2 mb-3 border bg-white/80 border-amber-100 rounded-xl">
-                  <p className="mb-2 text-[10px] font-black uppercase text-slate-500 tracking-wider">
+                <div className="lh-others">
+                  <p className="lh-others-title">
                     Autres livraisons ({otherPendingCourses.length})
                   </p>
-                  <div className="flex flex-col gap-1.5 max-h-28 overflow-y-auto">
+                  <div className="lh-others-list">
                     {otherPendingCourses.slice(0, 5).map((c) => {
                       const p = Number(c.proposedPrice || c.price || 0);
                       const nego = !!(c.isNegoActive || c.isArrangement);
@@ -1623,15 +1494,15 @@ export default function LivreurHome() {
                           key={c.id}
                           type="button"
                           onClick={() => setMission(c)}
-                          className="flex items-center justify-between w-full px-3 py-2 text-left border rounded-lg border-slate-100 bg-slate-50 hover:bg-indigo-50"
+                          className="lh-other-item"
                         >
-                          <span className="text-[11px] font-bold text-slate-700 truncate max-w-[55%]">
+                          <span className="lh-other-name">
                             {c.pickupAddress ||
                               c.destination ||
                               c.dropoffAddress ||
                               "Livraison"}
                           </span>
-                          <span className="text-[11px] font-black text-slate-900">
+                          <span className="lh-other-price">
                             {p.toLocaleString()} F
                             {nego ? " · Négo" : ""}
                           </span>
@@ -1643,18 +1514,18 @@ export default function LivreurHome() {
               )}
 
               {offerCountdown != null && (
-                <div className="mb-3">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-800">
+                <div className="lh-countdown">
+                  <div className="lh-countdown-head">
+                    <span className="lh-countdown-label">
                       Temps pour accepter
                     </span>
-                    <span className="text-xs font-black text-amber-900 tabular-nums">
+                    <span className="lh-countdown-value">
                       {offerCountdown}s
                     </span>
                   </div>
-                  <div className="h-2 overflow-hidden rounded-full bg-amber-200/80">
+                  <div className="lh-countdown-track">
                     <div
-                      className="h-full transition-all duration-200 rounded-full bg-amber-500"
+                      className="lh-countdown-bar"
                       style={{
                         width: `${Math.max(
                           0,
@@ -1666,28 +1537,28 @@ export default function LivreurHome() {
                 </div>
               )}
 
-              <div className="flex flex-col gap-2 mb-3">
+              <div className="lh-pay-list">
                 <button
                   onClick={() => acceptCourseWithMode(mission.id, "solde")}
                   disabled={isProcessing}
-                  className="flex items-center justify-between w-full px-4 py-3 text-xs font-black text-white uppercase bg-emerald-600 rounded-xl disabled:opacity-50"
+                  className="lh-pay-btn lh-pay-btn--solde"
                 >
-                  <span className="flex items-center gap-2">
+                  <span className="lh-pay-btn-label">
                     <Wallet size={16} /> Payer avec Solde
                   </span>
-                  <span className="px-2 py-0.5 bg-emerald-800 rounded text-[11px]">
+                  <span className="lh-pay-tag lh-pay-tag--solde">
                     -13% ({costSolde13} F)
                   </span>
                 </button>
                 <button
                   onClick={() => acceptCourseWithMode(mission.id, "jeton")}
                   disabled={isProcessing}
-                  className="flex items-center justify-between w-full px-4 py-3 text-xs font-black text-white uppercase bg-amber-500 rounded-xl disabled:opacity-50"
+                  className="lh-pay-btn lh-pay-btn--jeton"
                 >
-                  <span className="flex items-center gap-2">
+                  <span className="lh-pay-btn-label">
                     <Coins size={16} /> Payer avec Bonus Jeton
                   </span>
-                  <span className="px-2 py-0.5 bg-amber-700 rounded text-[11px]">
+                  <span className="lh-pay-tag lh-pay-tag--jeton">
                     -17% (-{discountJetons17} F)
                   </span>
                 </button>
@@ -1696,40 +1567,40 @@ export default function LivreurHome() {
               <button
                 onClick={() => handleReject(mission.id)}
                 disabled={isProcessing}
-                className="w-full py-2.5 text-xs font-black uppercase text-slate-600 bg-slate-200 rounded-xl disabled:opacity-50"
+                className="lh-reject-btn"
               >
                 Refuser la livraison
               </button>
             </div>
           ) : mission ? (
             <div>
-              <div className="flex items-center justify-between mb-5">
-                <div className="flex items-center gap-3">
-                  <div className="p-3 bg-emerald-50 rounded-2xl">
-                    <ShoppingBag size={22} className="text-emerald-600" />
+              <div className="lh-mission-head">
+                <div className="lh-mission-left">
+                  <div className="lh-mission-icon">
+                    <ShoppingBag size={22} className="lh-mission-bag" />
                   </div>
                   <div>
-                    <span className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                    <span className="lh-label">
                       Statut
                     </span>
-                    <span className="text-sm font-black uppercase text-emerald-600">
+                    <span className="lh-status-text">
                       {STATUS_FR[mission.status] ||
                         mission.status.replace(/_/g, " ")}
                     </span>
                     {(mission.courseMode || mission.mode) && (
-                      <span className="block text-[10px] font-bold text-slate-500 mt-0.5">
+                      <span className="lh-mode-text">
                         {mission.courseMode || mission.mode}
                       </span>
                     )}
                   </div>
                 </div>
-                <div className="text-right">
-                  <span className="block text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                <div className="lh-price-box">
+                  <span className="lh-label">
                     Tarif
                   </span>
-                  <p className="text-2xl font-black text-slate-900">{price} F</p>
+                  <p className="lh-price">{price} F</p>
                   {distanceKm > 0 && (
-                    <p className="text-[11px] font-bold text-slate-500">
+                    <p className="lh-route-meta">
                       {distanceKm} km · ~{durationMin} min
                     </p>
                   )}
@@ -1743,16 +1614,16 @@ export default function LivreurHome() {
                 "in_transit",
                 "arrived_at_client",
               ].includes(mission.status) && (
-                <div className="flex flex-col gap-2 mb-3">
+                <div className="lh-actions">
                   {mission.status === "accepted" && (
                     <button
                       onClick={handleNotifyArrivalAndRequestCommission}
                       disabled={isNotifyingArrival || isProcessing}
-                      className="w-full py-3.5 text-xs font-black text-white uppercase bg-indigo-600 rounded-2xl disabled:opacity-50 flex items-center justify-center gap-2"
+                      className="lh-action-btn lh-action-btn--indigo"
                     >
                       {isNotifyingArrival ? (
                         <>
-                          <Loader2 size={16} className="animate-spin" />{" "}
+                          <Loader2 size={16} className="lh-spin" />{" "}
                           Notification...
                         </>
                       ) : (
@@ -1765,8 +1636,8 @@ export default function LivreurHome() {
                     mission.status === "ready_for_pickup") && (
                     <>
                       {needsCommission && !commissionPaid && (
-                        <div className="p-3 mb-1 text-center border bg-amber-50 border-amber-200 rounded-xl">
-                          <p className="text-xs font-bold text-amber-800">
+                        <div className="lh-notice lh-notice--warn lh-notice--tight">
+                          <p className="lh-notice-text lh-notice-text--warn">
                             Enregistrez le contact assistance et envoyez le reçu complet Wave pour valider le paiement.
                           </p>
                         </div>
@@ -1777,7 +1648,7 @@ export default function LivreurHome() {
                           isProcessing || 
                           (needsCommission && !commissionPaid && !mission?.paymentVerified)
                         }
-                        className="w-full py-3.5 text-xs font-black text-white uppercase bg-blue-600 rounded-2xl disabled:opacity-50"
+                        className="lh-action-btn lh-action-btn--blue"
                       >
                         Démarrer la livraison vers le client
                       </button>
@@ -1788,23 +1659,23 @@ export default function LivreurHome() {
                     <button
                       onClick={(e) => updateMissionStatus("arrived_at_client", e)}
                       disabled={isProcessing}
-                      className="w-full py-3.5 text-xs font-black text-white uppercase bg-amber-600 rounded-2xl disabled:opacity-50 flex items-center justify-center gap-2"
+                      className="lh-action-btn lh-action-btn--amber"
                     >
                       <MapPin size={16} /> Arrivé chez le client
                     </button>
                   )}
 
                   {mission.status === "arrived_at_client" && (
-                    <div className="space-y-2">
+                    <div className="lh-stack">
                       {articlePaymentValidated ? (
-                        <div className="p-3 text-center border bg-emerald-50 border-emerald-200 rounded-xl">
-                          <p className="text-xs font-bold text-emerald-800">
+                        <div className="lh-notice lh-notice--ok">
+                          <p className="lh-notice-text lh-notice-text--ok">
                             ✅ Paiement du client validé par le système. Vous pouvez remettre la commande.
                           </p>
                         </div>
                       ) : (
-                        <div className="p-3 text-center border bg-amber-50 border-amber-200 rounded-xl">
-                          <p className="text-xs font-bold text-amber-800">
+                        <div className="lh-notice lh-notice--warn">
+                          <p className="lh-notice-text lh-notice-text--warn">
                             ⏳ En attente de la validation du reçu Wave par l'assistance... Le bouton s'activera automatiquement.
                           </p>
                         </div>
@@ -1813,10 +1684,8 @@ export default function LivreurHome() {
                       <button
                         onClick={(e) => updateMissionStatus("completed", e)}
                         disabled={isProcessing || !articlePaymentValidated}
-                        className={`w-full py-3.5 text-xs font-black text-white uppercase rounded-2xl flex items-center justify-center gap-2 shadow-lg transition-all ${
-                          articlePaymentValidated
-                            ? "bg-emerald-600 opacity-100 cursor-pointer"
-                            : "bg-slate-400 opacity-50 cursor-not-allowed"
+                        className={`lh-action-btn lh-action-btn--complete ${
+                          articlePaymentValidated ? "is-ready" : "is-locked"
                         }`}
                       >
                         <CheckCircle2 size={16} /> Confirmer la remise & Terminer
@@ -1839,12 +1708,12 @@ export default function LivreurHome() {
                       e.stopPropagation();
                       setNavigationMode(true);
                     }}
-                    className="flex items-center justify-center w-full gap-3 p-4 mb-2 font-black text-white bg-slate-900 rounded-2xl"
+                    className="lh-nav-btn"
                   >
-                    <Navigation size={18} className="text-amber-400" />{" "}
-                    NAVIGATION GPS
+                    <Navigation size={18} className="lh-nav-icon" />{" "}
+                    LANCER LA NAVIGATION 3D
                   </button>
-                  <div className="flex gap-2 mb-4">
+                  <div className="lh-call-row">
                     <a
                       href={`tel:${
                         mission.clientPhone ||
@@ -1854,7 +1723,7 @@ export default function LivreurHome() {
                         ""
                       }`}
                       onClick={(e) => e.stopPropagation()}
-                      className="flex-1 flex items-center justify-center gap-2 p-3.5 font-black border-2 text-emerald-600 border-emerald-100 rounded-2xl text-xs"
+                      className="lh-call-btn"
                     >
                       <Phone size={16} /> APPELER CLIENT
                     </a>
@@ -1862,22 +1731,22 @@ export default function LivreurHome() {
                 </>
               )}
 
-              <div className="p-4 mb-6 space-y-3 border border-slate-100 bg-slate-50 rounded-2xl">
-                <div className="flex items-start gap-3">
-                  <div className="flex items-center justify-center text-indigo-600 bg-indigo-100 rounded-lg w-7 h-7 shrink-0">
+              <div className="lh-info-card">
+                <div className="lh-info-row">
+                  <div className="lh-info-icon lh-info-icon--client">
                     <User size={15} />
                   </div>
                   <div>
-                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                    <p className="lh-info-label">
                       Client
                     </p>
-                    <p className="text-xs font-bold text-slate-800">
+                    <p className="lh-info-value">
                       {mission.thirdPartyName ||
                         mission.clientName ||
                         mission.nomClient ||
                         "Non spécifié"}
                     </p>
-                    <p className="text-[11px] font-semibold text-slate-500">
+                    <p className="lh-info-sub">
                       {mission.thirdPartyPhone ||
                         mission.clientPhone ||
                         mission.clientTel ||
@@ -1886,15 +1755,15 @@ export default function LivreurHome() {
                     </p>
                   </div>
                 </div>
-                <div className="flex items-start gap-3">
-                  <div className="flex items-center justify-center text-blue-600 bg-blue-100 rounded-lg w-7 h-7 shrink-0">
+                <div className="lh-info-row">
+                  <div className="lh-info-icon lh-info-icon--pickup">
                     <MapPin size={15} />
                   </div>
                   <div>
-                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                    <p className="lh-info-label">
                       Ramassage
                     </p>
-                    <p className="text-xs font-bold text-slate-800">
+                    <p className="lh-info-value">
                       {mission.pickupAddress ||
                         mission.adresse ||
                         "Non spécifiée"}
@@ -1902,15 +1771,15 @@ export default function LivreurHome() {
                   </div>
                 </div>
                 {(mission.destination || mission.dropoffAddress) && (
-                  <div className="flex items-start gap-3">
-                    <div className="flex items-center justify-center rounded-lg text-emerald-600 bg-emerald-100 w-7 h-7 shrink-0">
+                  <div className="lh-info-row">
+                    <div className="lh-info-icon lh-info-icon--dest">
                       <MapPin size={15} />
                     </div>
                     <div>
-                      <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                      <p className="lh-info-label">
                         Destination Client
                       </p>
-                      <p className="text-xs font-bold text-slate-800">
+                      <p className="lh-info-value lh-info-value--dest">
                         {mission.destination || mission.dropoffAddress}
                       </p>
                     </div>
@@ -1919,8 +1788,8 @@ export default function LivreurHome() {
               </div>
             </div>
           ) : (
-            <div className="text-center py-11 text-slate-400">
-              <p className="text-xs font-bold tracking-wider uppercase">
+            <div className="lh-empty">
+              <p>
                 En attente d'une livraison...
               </p>
             </div>

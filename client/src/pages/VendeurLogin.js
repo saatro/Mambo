@@ -103,7 +103,30 @@ export default function VendeurLogin() {
         }
       }
 
-      
+
+      // Auto-réparation : complète l'index et le profil des anciens comptes vendeurs
+      // (créés avant l'ajout de telephoneE164). Non bloquant : la connexion ne dépend pas de cette étape.
+      try {
+        const cu = auth.currentUser;
+        if (cu) {
+          const phoneE164 = `225${fetchedPhoneLocal}`;
+          if (!fetchedIndexData.telephoneE164 || !fetchedIndexData.method) {
+            await setDoc(doc(db, "phoneIndex", phoneE164), {
+              telephone: fetchedPhoneLocal,
+              telephoneE164: phoneE164,
+              method: fetchedIndexData.method || "pattern",
+            }, { merge: true });
+          }
+          const uRef = doc(db, "users", cu.uid);
+          const uSnap = await getDoc(uRef);
+          if (uSnap.exists() && !uSnap.data().telephoneE164) {
+            await setDoc(uRef, { telephoneE164: phoneE164 }, { merge: true });
+          }
+        }
+      } catch (healErr) {
+        console.warn("Auto-réparation du profil ignorée :", healErr?.code || healErr?.message);
+      }
+
       setTimeout(() => {
         navigate("/vendeur-dashboard", { replace: true });
       }, 1000);

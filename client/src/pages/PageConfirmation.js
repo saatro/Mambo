@@ -1,4 +1,5 @@
 /* eslint-disable no-unused-vars */
+// src/pages/PageConfirmation.js
 import { addDoc, collection, doc, getDoc, updateDoc, serverTimestamp } from "firebase/firestore";
 import {
   ArrowRight,
@@ -10,7 +11,8 @@ import {
   ShieldCheck,
   ShoppingBag,
   UserX,
-  PhoneOff
+  PhoneOff,
+  Truck,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -32,29 +34,31 @@ import taxiConfortImg from "../assets/taxi-confort.png";
 import taxiEcoImg from "../assets/taxi-eco.png";
 import imgVtc from "../assets/vtc.png";
 
+import { CARGO_TYPES, MISSION_VOLUME, getMinimumCargoForMission } from "../utils/cargoTypes";
+
 import "./PageConfirmation.css";
 
 const API_URL = "https://mambo-5bt2.onrender.com";
 
 const maskPhoneNumber = (phone) => {
-  if (!phone) return 'Non renseigné';
+  if (!phone) return "Non renseigné";
   const str = String(phone).trim();
-  if (str.length < 8) return '********';
-
+  if (str.length < 8) return "********";
   const firstPart = str.slice(0, 5);
   const lastPart = str.slice(-4);
   const maskedLength = Math.max(str.length - 9, 4);
-  
-  return `${firstPart}${'*'.repeat(maskedLength)}${lastPart}`;
+  return `${firstPart}${"*".repeat(maskedLength)}${lastPart}`;
 };
 
 const maskClientName = (name) => {
-  if (!name) return 'Client masqué';
-  const parts = String(name).trim().split(' ');
-  return parts.map(part => {
-    if (part.length <= 1) return part;
-    return part[0] + '*'.repeat(part.length - 1);
-  }).join(' ');
+  if (!name) return "Client masqué";
+  const parts = String(name).trim().split(" ");
+  return parts
+    .map((part) => {
+      if (part.length <= 1) return part;
+      return part[0] + "*".repeat(part.length - 1);
+    })
+    .join(" ");
 };
 
 const VEHICLE_CONFIG = {
@@ -129,22 +133,22 @@ const VEHICLE_CONFIG = {
   },
   VtcEco: {
     img: carEcoImg,
-    label: "CARGO EXPRESS",
-    description: "Livraison légère et rapide",
+    label: "CARGO MINI",
+    description: "Livraison légère et rapide · ≤ 1 m³",
     features: ["Express", "Colis"],
     color: "#10b981",
   },
   VtcConfort: {
     img: carConfortImg,
     label: "CARGO STANDARD",
-    description: "Livraison standard sécurisée",
+    description: "Livraison sécurisée · ≤ 2 m³",
     features: ["Standard", "Sécurisé"],
     color: "#6366f1",
   },
   VtcSuv: {
     img: carSuvImg,
-    label: "CARGO CAMION",
-    description: "Gros colis / volume",
+    label: "CAMION",
+    description: "Déménagement / gros volume · ≤ 20 m³",
     features: ["Camion", "Grand volume"],
     color: "#8b5cf6",
   },
@@ -175,6 +179,15 @@ const VEHICLE_CONFIG = {
   },
 };
 
+const VEHICLE_TO_CARGO = {
+  VtcEco: "cargo_mini",
+  VtcConfort: "cargo_standard",
+  VtcSuv: "camion",
+  vtc: "cargo_standard",
+  vtc_rural: "cargo_standard",
+  antara: "cargo_standard",
+};
+
 export default function PageConfirmation() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -202,7 +215,11 @@ export default function PageConfirmation() {
     if (clean.includes("motonos") || clean.includes("no stress"))
       return "MotoNoStress";
     if (clean.includes("moto")) return data.isRuralZone ? "moto" : "Moto";
-    if (clean.includes("vtcsuv") || clean.includes("suv") || clean.includes("camion"))
+    if (
+      clean.includes("vtcsuv") ||
+      clean.includes("suv") ||
+      clean.includes("camion")
+    )
       return "VtcSuv";
     if (
       clean.includes("vtcconfort") ||
@@ -215,7 +232,11 @@ export default function PageConfirmation() {
       return data.isRuralZone ? "vtc" : "VtcEco";
     if (clean.includes("taxiconfort") || clean.includes("bicycle"))
       return "TaxiConfort";
-    if (clean.includes("taxieco") || clean.includes("pieton") || clean.includes("piéton"))
+    if (
+      clean.includes("taxieco") ||
+      clean.includes("pieton") ||
+      clean.includes("piéton")
+    )
       return "TaxiEco";
     if (clean.includes("arrangement") || clean.includes("transporteur"))
       return "TaxiArrangement";
@@ -225,6 +246,66 @@ export default function PageConfirmation() {
   }, [vehicleId, data.isRuralZone, isTiersOrder]);
 
   const vehicle = VEHICLE_CONFIG[resolvedKey] || VEHICLE_CONFIG.VtcEco;
+
+  const cargoMissionType = useMemo(() => {
+    if (data.cargoMissionType) return data.cargoMissionType;
+    if (data.missionType) return data.missionType;
+
+    const k = resolvedKey;
+    if (k === "VtcSuv") return "demenagement";
+    if (k === "VtcConfort") return "colis_volumineux";
+    if (k === "VtcEco") return "colis_standard";
+    return null;
+  }, [data.cargoMissionType, data.missionType, resolvedKey]);
+
+  const missionVolumeM3 = useMemo(() => {
+    const explicit = data.volumeM3 ?? data.cargoVolumeM3;
+    if (explicit != null && Number.isFinite(Number(explicit))) {
+      return Number(explicit);
+    }
+    const fromType = cargoMissionType
+      ? MISSION_VOLUME[cargoMissionType]?.maxM3
+      : null;
+    return Number(fromType ?? (resolvedKey === "VtcSuv" ? 20 : 0));
+  }, [data.volumeM3, data.cargoVolumeM3, cargoMissionType, resolvedKey]);
+
+  const missionWeightKg = useMemo(() => {
+    const explicit = data.weightKg ?? data.cargoWeightKg;
+    return Number(explicit ?? (resolvedKey === "VtcSuv" ? 1500 : 0)) || 0;
+  }, [data.weightKg, data.cargoWeightKg, resolvedKey]);
+
+  const vehicleType = useMemo(() => {
+    const k = resolvedKey.toLowerCase();
+    if (k.includes("moto")) return "moto";
+    if (k.includes("taxi")) return "taxi";
+    return "vtc";
+  }, [resolvedKey]);
+
+  const isCargoMission = !!cargoMissionType && vehicleType === "vtc";
+
+  const minimumCargo = useMemo(() => {
+    if (!isCargoMission) return null;
+    return getMinimumCargoForMission(cargoMissionType, missionVolumeM3);
+  }, [isCargoMission, cargoMissionType, missionVolumeM3]);
+
+  const resolvedCargoId = useMemo(() => {
+    if (!isCargoMission) return null;
+    if (resolvedKey === "VtcSuv") return "camion";
+    if (data.cargoTypeId && CARGO_TYPES[data.cargoTypeId]) {
+      return data.cargoTypeId;
+    }
+    return VEHICLE_TO_CARGO[resolvedKey] || minimumCargo?.id || null;
+  }, [isCargoMission, resolvedKey, data.cargoTypeId, minimumCargo]);
+
+  const cargoMismatch = useMemo(() => {
+    if (!isCargoMission || !minimumCargo) return false;
+    const chosenCargoId = resolvedCargoId;
+    if (!chosenCargoId) return false;
+    const chosenCargo = CARGO_TYPES[chosenCargoId];
+    if (!chosenCargo) return false;
+    if (resolvedKey === "VtcSuv" && chosenCargoId !== "camion") return true;
+    return chosenCargo.maxVolumeM3 < minimumCargo.maxVolumeM3;
+  }, [isCargoMission, minimumCargo, resolvedCargoId, resolvedKey]);
 
   const finalPrice = useMemo(() => {
     const raw =
@@ -245,16 +326,13 @@ export default function PageConfirmation() {
   const showPriceDiff =
     vehicle.isArrangement && basePrice > 0 && basePrice !== finalPrice;
 
-  const vehicleType = useMemo(() => {
-    const k = resolvedKey.toLowerCase();
-    if (k.includes("moto")) return "moto";
-    if (k.includes("taxi")) return "taxi";
-    return "vtc";
-  }, [resolvedKey]);
-
   const handleValider = async () => {
     if (!auth.currentUser) {
       navigate("/login-client");
+      return;
+    }
+    if (cargoMismatch) {
+      toast.error("Le cargo sélectionné est insuffisant pour cette mission.");
       return;
     }
     setIsSubmitting(true);
@@ -273,7 +351,8 @@ export default function PageConfirmation() {
         data.tel ||
         "";
 
-      let realClientId = data.realClientId || data.clientId || auth.currentUser.uid;
+      let realClientId =
+        data.realClientId || data.clientId || auth.currentUser.uid;
 
       if (!clientName || !clientPhone) {
         try {
@@ -290,7 +369,6 @@ export default function PageConfirmation() {
 
       const linkedOrderId = data.orderId || data.linkedOrderId || null;
 
-      // 1. Extraction ID et Numéro Vendeur depuis les données envoyées
       let vendeurId =
         data.vendeurId ||
         data.assignedCoursierId ||
@@ -307,39 +385,61 @@ export default function PageConfirmation() {
         data.waveVendeur ||
         "";
 
-      // 2. Si une commande est liée, tentative d'extraction depuis `orders`
       if (linkedOrderId) {
         try {
           const orderSnap = await getDoc(doc(db, "orders", linkedOrderId));
           if (orderSnap.exists()) {
             const od = orderSnap.data();
-            realClientId = realClientId || od.clientId || od.userId || auth.currentUser.uid;
+            realClientId =
+              realClientId || od.clientId || od.userId || auth.currentUser.uid;
             clientName = clientName || od.clientName || od.nomClient || "";
-            clientPhone = clientPhone || od.clientPhone || od.telephoneClient || "";
+            clientPhone =
+              clientPhone || od.clientPhone || od.telephoneClient || "";
 
-            vendeurId = vendeurId || od.vendeurId || od.vendorId || od.sellerId || od.storeId || null;
-            vendeurPhone = vendeurPhone || od.vendeurPhone || od.vendorPhone || od.telephoneVendeur || od.telVendeur || od.waveVendeur || "";
+            vendeurId =
+              vendeurId ||
+              od.vendeurId ||
+              od.vendorId ||
+              od.sellerId ||
+              od.storeId ||
+              null;
+            vendeurPhone =
+              vendeurPhone ||
+              od.vendeurPhone ||
+              od.vendorPhone ||
+              od.telephoneVendeur ||
+              od.telVendeur ||
+              od.waveVendeur ||
+              "";
           }
         } catch (e) {
           console.warn("Impossible de charger l'order liée :", e);
         }
       }
 
-      // 3. Si le numéro est manquant mais que le Vendeur ID existe, charger le profil `users` du Vendeur
       if (vendeurId && !vendeurPhone) {
         try {
           const vendeurSnap = await getDoc(doc(db, "users", vendeurId));
           if (vendeurSnap.exists()) {
             const vp = vendeurSnap.data();
-            vendeurPhone = vp.telephone || vp.phone || vp.waveMerchant || vp.waveMerchantUrl || vp.telephoneVendeur || "";
+            vendeurPhone =
+              vp.telephone ||
+              vp.phone ||
+              vp.waveMerchant ||
+              vp.waveMerchantUrl ||
+              vp.telephoneVendeur ||
+              "";
           }
         } catch (e) {
-          console.warn("Impossible de charger le profil utilisateur du vendeur :", e);
+          console.warn("Impossible de charger le profil vendeur :", e);
         }
       }
 
       const targetDriverId =
         data.assignedLivreurId || data.driverId || data.livreurId || null;
+
+      const isCamionCourse = resolvedKey === "VtcSuv" || resolvedKey.toLowerCase().includes("camion");
+      const finalVehicleType = isCamionCourse ? "camion" : vehicleType;
 
       const courseData = {
         clientId: realClientId,
@@ -351,7 +451,6 @@ export default function PageConfirmation() {
         orderId: linkedOrderId,
         linkedOrderId: linkedOrderId,
 
-        // Données complètes du Vendeur
         vendeurId: vendeurId || null,
         vendorId: vendeurId || null,
         assignedCoursierId: vendeurId || null,
@@ -383,7 +482,7 @@ export default function PageConfirmation() {
         pickupLocation: data.pickupLocation || null,
         dropoffLocation: data.dropoffLocation || null,
 
-        vehicleType,
+        vehicleType: finalVehicleType,
         vehicleId: resolvedKey,
         courseMode: vehicle.label,
         isCompteur: false,
@@ -418,12 +517,23 @@ export default function PageConfirmation() {
         isNegoActive: data.isNegoActive || false,
         isArrangement: !!vehicle.isArrangement,
         distanceKm: data.distanceKm || data.distance || 0,
+
+        cargoMissionType: cargoMissionType || (isCamionCourse ? "demenagement" : null),
+        missionType: cargoMissionType || (isCamionCourse ? "demenagement" : null),
+        volumeM3: isCamionCourse ? 20 : (isCargoMission ? missionVolumeM3 : 0),
+        weightKg: isCamionCourse ? 1500 : (isCargoMission ? missionWeightKg : 0),
+        cargoType: isCamionCourse ? "camion" : (resolvedCargoId || null),
+        cargoTypeId: isCamionCourse ? "camion" : (resolvedCargoId || null),
+        requiredCargoType: isCamionCourse ? "camion" : (minimumCargo?.id || null),
+        requiredCargoMaxVolumeM3: isCamionCourse ? 20 : (minimumCargo?.maxVolumeM3 || null),
+        isCargoMission: isCargoMission || isCamionCourse,
+        isCamionMission: isCamionCourse,
+
         createdAt: serverTimestamp(),
       };
 
       const docRef = await addDoc(collection(db, "courses"), courseData);
 
-      // MISE À JOUR DE LA COMMANDE LIÉE
       if (linkedOrderId) {
         try {
           await updateDoc(doc(db, "orders", linkedOrderId), {
@@ -460,8 +570,26 @@ export default function PageConfirmation() {
     }
   };
 
-  const rawBeneficiaryName = data.prefillName || data.thirdPartyName || data.clientName || data.nomClient || "";
-  const rawBeneficiaryPhone = data.prefillPhone || data.thirdPartyPhone || data.clientPhone || data.telephoneClient || data.tel || "";
+  const rawBeneficiaryName =
+    data.prefillName ||
+    data.thirdPartyName ||
+    data.clientName ||
+    data.nomClient ||
+    "";
+  const rawBeneficiaryPhone =
+    data.prefillPhone ||
+    data.thirdPartyPhone ||
+    data.clientPhone ||
+    data.telephoneClient ||
+    data.tel ||
+    "";
+
+  const submitLabel = (() => {
+    if (cargoMismatch) return "CARGO INSUFFISANT";
+    if (isTiersOrder) return `RÉSERVER LE LIVREUR — ${finalPrice.toLocaleString()} F`;
+    if (vehicle.isArrangement) return `PROPOSER ${finalPrice.toLocaleString()} F`;
+    return `CONFIRMER — ${finalPrice.toLocaleString()} F`;
+  })();
 
   return (
     <div className="confirmation-page">
@@ -504,7 +632,14 @@ export default function PageConfirmation() {
               borderRadius: 8,
             }}
           >
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                marginBottom: 6,
+              }}
+            >
               <p
                 style={{
                   fontSize: 10,
@@ -516,12 +651,28 @@ export default function PageConfirmation() {
               >
                 BÉNÉFICIAIRE
               </p>
-              <span style={{ fontSize: 10, background: "#dbeafe", color: "#1e40af", padding: "2px 6px", borderRadius: 10, fontWeight: 700 }}>
+              <span
+                style={{
+                  fontSize: 10,
+                  background: "#dbeafe",
+                  color: "#1e40af",
+                  padding: "2px 6px",
+                  borderRadius: 10,
+                  fontWeight: 700,
+                }}
+              >
                 Données protégées
               </span>
             </div>
 
-            <div style={{ display: "flex", alignItems: "center", gap: 6, margin: "4px 0" }}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                margin: "4px 0",
+              }}
+            >
               <UserX size={15} color="#3b82f6" />
               <p
                 style={{
@@ -535,9 +686,24 @@ export default function PageConfirmation() {
               </p>
             </div>
 
-            <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4 }}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+                marginTop: 4,
+              }}
+            >
               <PhoneOff size={14} color="#3b82f6" />
-              <p style={{ fontSize: 13, color: "#1e40af", margin: 0, fontWeight: 600, letterSpacing: "0.03em" }}>
+              <p
+                style={{
+                  fontSize: 13,
+                  color: "#1e40af",
+                  margin: 0,
+                  fontWeight: 600,
+                  letterSpacing: "0.03em",
+                }}
+              >
                 {maskPhoneNumber(rawBeneficiaryPhone)}
               </p>
             </div>
@@ -636,6 +802,143 @@ export default function PageConfirmation() {
           </div>
         </div>
 
+        {isCargoMission && minimumCargo && (
+          <div
+            style={{
+              marginBottom: 20,
+              background: "#fef3c7",
+              border: "1px solid #fde68a",
+              padding: 14,
+              borderRadius: 16,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                marginBottom: 8,
+              }}
+            >
+              <div
+                style={{
+                  background: "#d97706",
+                  padding: 6,
+                  borderRadius: 10,
+                  color: "white",
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                <Truck size={16} />
+              </div>
+              <div>
+                <h4
+                  style={{
+                    margin: 0,
+                    fontSize: 13,
+                    fontWeight: 900,
+                    color: "#78350f",
+                    textTransform: "uppercase",
+                  }}
+                >
+                  Cargo requis
+                </h4>
+                <p style={{ margin: 0, fontSize: 11, color: "#92400e" }}>
+                  {MISSION_VOLUME[cargoMissionType]?.label || "Mission Cargo"} ·{" "}
+                  {missionVolumeM3} m³
+                  {missionWeightKg > 0 ? ` · ${missionWeightKg} kg` : ""}
+                </p>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                gap: 8,
+                background: "white",
+                padding: 10,
+                borderRadius: 10,
+                border: "1px solid #fde68a",
+              }}
+            >
+              {Object.values(CARGO_TYPES)
+                .filter((c) => c.maxVolumeM3 >= minimumCargo.maxVolumeM3)
+                .map((c) => {
+                  const compatible = c.id === minimumCargo.id;
+                  const selected = c.id === resolvedCargoId;
+                  return (
+                    <div
+                      key={c.id}
+                      style={{
+                        flex: 1,
+                        padding: 8,
+                        borderRadius: 8,
+                        textAlign: "center",
+                        background: selected
+                          ? "#dbeafe"
+                          : compatible
+                            ? "#dcfce7"
+                            : "#f1f5f9",
+                        border: `1.5px solid ${
+                          selected
+                            ? "#2563eb"
+                            : compatible
+                              ? "#10b981"
+                              : "#e2e8f0"
+                        }`,
+                      }}
+                    >
+                      <span
+                        style={{
+                          display: "block",
+                          fontSize: 10,
+                          fontWeight: 800,
+                          color: selected
+                            ? "#1e40af"
+                            : compatible
+                              ? "#065f46"
+                              : "#64748b",
+                          textTransform: "uppercase",
+                        }}
+                      >
+                        {c.shortLabel}
+                      </span>
+                      <span
+                        style={{
+                          display: "block",
+                          fontSize: 11,
+                          fontWeight: 700,
+                          color: selected
+                            ? "#1e40af"
+                            : compatible
+                              ? "#047857"
+                              : "#94a3b8",
+                        }}
+                      >
+                        ≤ {c.maxVolumeM3} m³
+                      </span>
+                    </div>
+                  );
+                })}
+            </div>
+
+            {cargoMismatch && (
+              <p
+                style={{
+                  margin: "8px 0 0",
+                  fontSize: 11,
+                  fontWeight: 700,
+                  color: "#b91c1c",
+                }}
+              >
+                ⚠️ Le cargo sélectionné est trop petit pour cette mission.
+                Choisissez au moins {minimumCargo.label}.
+              </p>
+            )}
+          </div>
+        )}
+
         <div className="confirmation-card">
           <div className="vehicle-preview">
             <div className="vehicle-image-wrapper">
@@ -694,10 +997,14 @@ export default function PageConfirmation() {
         <div className="actions">
           <button
             onClick={handleValider}
-            disabled={isSubmitting}
+            disabled={isSubmitting || cargoMismatch}
             className={`confirm-button ${isSubmitting ? "loading" : ""}`}
             style={{
-              background: isSubmitting ? "#e2e8f0" : vehicle.color,
+              background: isSubmitting
+                ? "#e2e8f0"
+                : cargoMismatch
+                  ? "#ef4444"
+                  : vehicle.color,
               color: "white",
             }}
           >
@@ -708,13 +1015,7 @@ export default function PageConfirmation() {
               </>
             ) : (
               <>
-                <span>
-                  {isTiersOrder
-                    ? `RÉSERVER LE LIVREUR — ${finalPrice.toLocaleString()} F`
-                    : vehicle.isArrangement
-                      ? `PROPOSER ${finalPrice.toLocaleString()} F`
-                      : `CONFIRMER — ${finalPrice.toLocaleString()} F`}
-                </span>
+                <span>{submitLabel}</span>
                 <ArrowRight size={20} />
               </>
             )}

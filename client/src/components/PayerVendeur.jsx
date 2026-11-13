@@ -12,12 +12,10 @@ import {
   Package,
   AlertTriangle,
   QrCode,
-  Zap,
 } from "lucide-react";
 import { auth, db } from "../firebase";
 
 const ASSISTANCE_PHONE = "2250778073456";
-const API_BASE = process.env.REACT_APP_API_URL || "https://mambo-livraison-service-web.onrender.com";
 
 function normalizeWaveValue(val) {
   if (!val) return "";
@@ -64,8 +62,6 @@ export default function PayerVendeur() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [showQrModal, setShowQrModal] = useState(false);
-  const [paymentMode, setPaymentMode] = useState("geniuspay"); // 'geniuspay' | 'wave'
-  const [isPaying, setIsPaying] = useState(false);
   const [payMessage, setPayMessage] = useState(null);
   const [info, setInfo] = useState({
     clientName: "",
@@ -212,7 +208,7 @@ export default function PayerVendeur() {
 
         const totalAmount = articlePrice;
         const waveUrl = buildWaveMerchantUrl(waveRaw);
-        let waveDisplay = "Compte Wave Marchand";
+        const waveDisplay = "Compte Wave Marchand";
 
         if (!cancelled) {
           setInfo({
@@ -245,7 +241,7 @@ export default function PayerVendeur() {
     };
   }, [orderId, courseId, vendeurIdParam, waveParam]);
 
-  // Écoute validation automatique (webhook GeniusPay → paye_api_valide)
+  // Écoute validation automatique (paye_ia_valide / payment_validated)
   useEffect(() => {
     if (!info.orderId) return;
 
@@ -261,67 +257,12 @@ export default function PayerVendeur() {
           type: "success",
           text: "✅ Paiement validé automatiquement ! Redirection…",
         });
-        setIsPaying(false);
         setTimeout(() => navigate(-1), 1800);
       }
     });
 
     return () => unsub();
   }, [info.orderId, navigate]);
-
-  const launchGeniusPay = async () => {
-    if (!info.orderId || !info.totalAmount) {
-      setPayMessage({ type: "error", text: "Commande ou montant introuvable." });
-      return;
-    }
-    if (!auth.currentUser) {
-      setPayMessage({ type: "error", text: "Connectez-vous pour payer avec GeniusPay." });
-      return;
-    }
-
-    setIsPaying(true);
-    setPayMessage({ type: "loading", text: "Génération du lien GeniusPay…" });
-
-    try {
-      const token = await auth.currentUser.getIdToken();
-      const phone =
-        info.clientPhone ||
-        auth.currentUser.phoneNumber ||
-        "";
-
-      const res = await fetch(`${API_BASE}/api/payment/geniuspay`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          amount: Number(info.totalAmount),
-          customerPhone: String(phone).replace(/\s/g, ""),
-          customerName: info.clientName || "Client Mambo",
-          orderId: info.orderId,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || "Impossible de générer le lien GeniusPay.");
-      }
-
-      const paymentUrl = data.paymentUrl;
-      if (!paymentUrl) throw new Error("Lien GeniusPay manquant.");
-
-      window.open(paymentUrl, "_blank", "noopener,noreferrer");
-      setPayMessage({
-        type: "info",
-        text: "Lien GeniusPay ouvert. Finalisez le paiement — validation automatique dès confirmation.",
-      });
-    } catch (err) {
-      console.error(err);
-      setPayMessage({ type: "error", text: err.message || "Erreur GeniusPay." });
-      setIsPaying(false);
-    }
-  };
 
   const openWave = () => {
     if (!info.waveUrl) return;
@@ -427,32 +368,6 @@ export default function PayerVendeur() {
                 </div>
               )}
 
-              {/* Sélecteur GeniusPay (principal) / Wave (alternative) */}
-              <div className="flex gap-2 mb-4">
-                <button
-                  type="button"
-                  onClick={() => setPaymentMode("geniuspay")}
-                  className={`flex-1 py-2.5 rounded-xl text-[11px] font-black uppercase transition border-2 ${
-                    paymentMode === "geniuspay"
-                      ? "border-emerald-500 bg-emerald-50 text-emerald-700"
-                      : "border-slate-200 bg-slate-50 text-slate-500"
-                  }`}
-                >
-                  GeniusPay (auto)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPaymentMode("wave")}
-                  className={`flex-1 py-2.5 rounded-xl text-[11px] font-black uppercase transition border-2 ${
-                    paymentMode === "wave"
-                      ? "border-sky-500 bg-sky-50 text-sky-700"
-                      : "border-slate-200 bg-slate-50 text-slate-500"
-                  }`}
-                >
-                  Wave (lien / QR)
-                </button>
-              </div>
-
               {payMessage && (
                 <div
                   className={`p-3 mb-3 text-xs font-semibold rounded-2xl border ${
@@ -467,53 +382,30 @@ export default function PayerVendeur() {
                 </div>
               )}
 
-              {paymentMode === "geniuspay" ? (
+              {info.waveUrl ? (
                 <button
-                  onClick={launchGeniusPay}
-                  disabled={isPaying || !info.totalAmount}
-                  className="w-full py-4 mb-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-black text-sm uppercase shadow-lg shadow-emerald-900/20 flex items-center justify-center gap-2 active:scale-[0.98] transition"
+                  onClick={openWave}
+                  className="w-full py-4 mb-3 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-black text-sm uppercase shadow-lg shadow-sky-900/20 flex items-center justify-center gap-2 active:scale-[0.98] transition"
                 >
-                  {isPaying ? (
-                    <>
-                      <Loader2 size={20} className="animate-spin" />
-                      Ouverture GeniusPay…
-                    </>
-                  ) : (
-                    <>
-                      <Zap size={20} />
-                      Payer {info.totalAmount} F avec GeniusPay
-                      <ExternalLink size={16} />
-                    </>
-                  )}
+                  <Wallet size={20} />
+                  Payer {info.totalAmount} F CFA sur Wave
+                  <ExternalLink size={16} />
                 </button>
               ) : (
-                <>
-                  {info.waveUrl ? (
-                    <button
-                      onClick={openWave}
-                      className="w-full py-4 mb-3 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-black text-sm uppercase shadow-lg shadow-sky-900/20 flex items-center justify-center gap-2 active:scale-[0.98] transition"
-                    >
-                      <Wallet size={20} />
-                      Payer {info.totalAmount} F CFA sur Wave
-                      <ExternalLink size={16} />
-                    </button>
-                  ) : (
-                    <div className="p-3 mb-3 text-xs font-semibold text-center border rounded-2xl bg-amber-50 border-amber-100 text-amber-800">
-                      Le lien direct Wave Business de ce vendeur n'est pas configuré. Utilisez son QR
-                      code ci-dessous.
-                    </div>
-                  )}
+                <div className="p-3 mb-3 text-xs font-semibold text-center border rounded-2xl bg-amber-50 border-amber-100 text-amber-800">
+                  Le lien direct Wave Business de ce vendeur n'est pas configuré. Utilisez son QR
+                  code ci-dessous.
+                </div>
+              )}
 
-                  {info.waveQrURL && (
-                    <button
-                      onClick={() => setShowQrModal(true)}
-                      className="w-full py-3.5 mb-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs uppercase shadow-md flex items-center justify-center gap-2 transition"
-                    >
-                      <QrCode size={18} />
-                      Afficher le QR Code Wave du Vendeur
-                    </button>
-                  )}
-                </>
+              {info.waveQrURL && (
+                <button
+                  onClick={() => setShowQrModal(true)}
+                  className="w-full py-3.5 mb-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs uppercase shadow-md flex items-center justify-center gap-2 transition"
+                >
+                  <QrCode size={18} />
+                  Afficher le QR Code Wave du Vendeur
+                </button>
               )}
 
               <button

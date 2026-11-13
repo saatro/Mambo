@@ -7,11 +7,11 @@
   "scripts": {
     "start": "node server.js",
     "dev": "react-scripts start",
-    "build": "react-scripts build",
+    "build": "echo 'Build React ignoré pour le serveur backend'",
     "qr": "qrcode-terminal https://192.168.1.2:4000",
-    "prod": "npm run build && npm start",
-    "deploy": "npm run build && firebase deploy",
-    "full-deploy": "npm run build && firebase deploy && npm start"
+    "prod": "node server.js",
+    "deploy": "firebase deploy",
+    "full-deploy": "firebase deploy && node server.js"
   },
   "dependencies": {
     "@google-cloud/vision": "^5.3.4",

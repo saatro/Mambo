@@ -1,12 +1,12 @@
 /* -------------------- BOUTON FLOTTANT (FERMÉ) -------------------- */
 .edge-button {
   position: fixed;
-  top: 25%; /* Ajusté pour ne pas gêner le milieu de l'écran */
+  top: 21%; /* Ajusté pour ne pas gêner le milieu de l'écran */
   left: 0;
   transform: translateY(-50%);
-  width: 24px; /* Un peu plus large pour l'attraper facilement */
-  height: 90px;
-  background: rgba(78, 78, 79, 0.4); /* Teinte verte pour rappeler le livreur */
+  width: 13px; /* Un peu plus large pour l'attraper facilement */
+  height: 75px;
+  background: rgba(126, 126, 126, 0.709); /* Teinte verte pour rappeler le livreur */
   backdrop-filter: blur(10px);
   border-radius: 0 16px 16px 0;
   box-shadow: 2px 4px 15px rgba(0,0,0,0.15);
@@ -34,12 +34,12 @@
 /* -------------------- PANNEAU (OUVERT) -------------------- */
 .edge-panel {
   position: fixed;
-  top: 50%;
-  left: 8px;
+  top: 5%;
+  left: 5px;
   transform: translateY(-50%);
   width: 115px; /* Largeur augmentée pour le confort */
-  background: rgba(219, 217, 217, 0.124);
-  backdrop-filter: blur(5px) saturate(30%);
+  background: rgba(235, 234, 234, 0.926);
+  backdrop-filter: blur(5px) saturate(10%);
   padding: 3px 8px; /* Padding plus généreux */
   border-radius: 21px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);

@@ -7,11 +7,8 @@ import {
   Loader2,
   ArrowLeft,
   Wallet,
-  Zap,
 } from "lucide-react";
 import { auth, db } from "../firebase";
-
-const API_BASE = process.env.REACT_APP_API_URL || "https://mambo-livraison-service-web.onrender.com";
 
 /**
  * Construit une URL Wave marchand à partir d'un numéro ou d'un lien déjà stocké.
@@ -36,8 +33,6 @@ export default function PayerCommission() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [paymentMode, setPaymentMode] = useState("geniuspay"); // 'geniuspay' | 'wave'
-  const [isPaying, setIsPaying] = useState(false);
   const [payMessage, setPayMessage] = useState(null);
   const [info, setInfo] = useState({
     clientName: "",
@@ -149,15 +144,14 @@ export default function PayerCommission() {
           : "";
         if (waveRaw && /^https?:\/\//i.test(waveRaw)) waveDisplay = "Lien marchand Wave";
 
-        // Pour GeniusPay, on n'exige pas Wave du coursier
-        if (!waveRaw && paymentMode === "wave") {
+        if (!waveRaw) {
           if (!cancelled) {
             setError(
-              "Impossible de trouver le numéro Wave du coursier. Utilisez GeniusPay ou contactez l'assistance WhatsApp."
+              "Impossible de trouver le numéro Wave du coursier. Contactez l'assistance WhatsApp pour obtenir les coordonnées de paiement."
             );
             setLoading(false);
           }
-          // On charge quand même les infos pour proposer GeniusPay
+          // On charge quand même les infos pour proposer le bouton assistance
         }
 
         if (!cancelled) {
@@ -185,9 +179,9 @@ export default function PayerCommission() {
     return () => {
       cancelled = true;
     };
-  }, [orderId, courseId, waveParam, paymentMode]);
+  }, [orderId, courseId, waveParam]);
 
-  // Écoute validation commission (webhook GeniusPay)
+  // Écoute validation commission (webhook serveur ou validation IA via WhatsApp)
   useEffect(() => {
     if (!info.orderId) return;
 
@@ -196,10 +190,8 @@ export default function PayerCommission() {
       const d = snap.data();
       if (
         d.commissionPaymentStatus === "payment_validated" ||
-        d.commissionPaid === true ||
-        d.paymentMethod === "geniuspay_commission"
+        d.commissionPaid === true
       ) {
-        setIsPaying(false);
         setPayMessage({
           type: "success",
           text: "✅ Commission validée automatiquement ! Redirection…",
@@ -222,67 +214,6 @@ export default function PayerCommission() {
   const openWave = () => {
     if (!info.waveUrl) return;
     window.location.href = info.waveUrl;
-  };
-
-  const launchGeniusPay = async () => {
-    if (!info.orderId) {
-      setPayMessage({
-        type: "error",
-        text: "Commande introuvable. Ouvrez cette page depuis une commande valide.",
-      });
-      return;
-    }
-    if (!auth.currentUser) {
-      setPayMessage({ type: "error", text: "Connectez-vous pour payer avec GeniusPay." });
-      return;
-    }
-
-    setIsPaying(true);
-    setPayMessage({ type: "loading", text: "Génération du lien GeniusPay…" });
-
-    try {
-      const token = await auth.currentUser.getIdToken();
-      const phone =
-        info.clientPhone ||
-        auth.currentUser.phoneNumber ||
-        "";
-
-      if (!phone) {
-        throw new Error("Numéro de téléphone manquant pour GeniusPay.");
-      }
-
-      const res = await fetch(`${API_BASE}/api/payment/geniuspay`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          amount: Number(info.amount),
-          customerPhone: String(phone).replace(/\s/g, ""),
-          customerName: info.clientName || "Client Mambo",
-          orderId: info.orderId,
-          paymentType: "commission",
-          userId: auth.currentUser.uid,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || "Impossible de générer le lien GeniusPay.");
-      }
-      if (!data.paymentUrl) throw new Error("Lien GeniusPay manquant.");
-
-      window.open(data.paymentUrl, "_blank", "noopener,noreferrer");
-      setPayMessage({
-        type: "info",
-        text: "Lien GeniusPay ouvert. Finalisez le paiement — validation automatique dès confirmation.",
-      });
-    } catch (err) {
-      console.error(err);
-      setPayMessage({ type: "error", text: err.message || "Erreur GeniusPay." });
-      setIsPaying(false);
-    }
   };
 
   if (loading) {
@@ -317,7 +248,7 @@ export default function PayerCommission() {
             </div>
           </div>
 
-          {error && paymentMode === "wave" ? (
+          {error ? (
             <div className="p-4 mb-4 text-sm font-bold border rounded-2xl bg-rose-50 border-rose-100 text-rose-700">
               {error}
             </div>
@@ -327,40 +258,11 @@ export default function PayerCommission() {
             <div className="p-4 mb-5 text-center border rounded-2xl bg-slate-50 border-slate-100">
               <p className="text-[11px] font-black uppercase text-slate-400 mb-1">Montant</p>
               <p className="text-3xl font-black text-emerald-600">{info.amount} F CFA</p>
-              {paymentMode === "wave" && info.waveDisplay && (
+              {info.waveDisplay && (
                 <p className="mt-2 text-xs font-semibold text-slate-500">
                   Wave marchand : {info.waveDisplay}
                 </p>
               )}
-            </div>
-
-            {/* Sélecteur GeniusPay / Wave */}
-            <div className="flex gap-2 mb-4">
-              <button
-                type="button"
-                onClick={() => {
-                  setPaymentMode("geniuspay");
-                  setError("");
-                }}
-                className={`flex-1 py-2.5 rounded-xl text-[11px] font-black uppercase transition border-2 ${
-                  paymentMode === "geniuspay"
-                    ? "border-emerald-500 bg-emerald-50 text-emerald-700"
-                    : "border-slate-200 bg-slate-50 text-slate-500"
-                }`}
-              >
-                GeniusPay (auto)
-              </button>
-              <button
-                type="button"
-                onClick={() => setPaymentMode("wave")}
-                className={`flex-1 py-2.5 rounded-xl text-[11px] font-black uppercase transition border-2 ${
-                  paymentMode === "wave"
-                    ? "border-sky-500 bg-sky-50 text-sky-700"
-                    : "border-slate-200 bg-slate-50 text-slate-500"
-                }`}
-              >
-                Wave (reçu)
-              </button>
             </div>
 
             {payMessage && (
@@ -377,68 +279,35 @@ export default function PayerCommission() {
               </div>
             )}
 
-            {paymentMode === "geniuspay" ? (
-              <>
-                <ol className="mb-6 space-y-2 text-sm list-decimal list-inside text-slate-600">
-                  <li>Appuyez pour ouvrir GeniusPay</li>
-                  <li>Validez le paiement de {info.amount} F</li>
-                  <li>Validation automatique — pas besoin d&apos;envoyer de reçu</li>
-                </ol>
+            <ol className="mb-6 space-y-2 text-sm list-decimal list-inside text-slate-600">
+              <li>Appuyez sur le bouton ci-dessous pour ouvrir Wave</li>
+              <li>Validez le paiement de {info.amount} F</li>
+              <li>Envoyez le reçu complet à l&apos;assistance WhatsApp</li>
+            </ol>
 
-                <button
-                  onClick={launchGeniusPay}
-                  disabled={isPaying || !info.orderId}
-                  className="w-full py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-black text-sm uppercase shadow-lg shadow-emerald-900/20 flex items-center justify-center gap-2 active:scale-[0.98] transition"
-                >
-                  {isPaying ? (
-                    <>
-                      <Loader2 size={20} className="animate-spin" />
-                      Ouverture GeniusPay…
-                    </>
-                  ) : (
-                    <>
-                      <Zap size={20} />
-                      Payer {info.amount} F avec GeniusPay
-                      <ExternalLink size={16} />
-                    </>
-                  )}
-                </button>
-              </>
-            ) : (
-              <>
-                <ol className="mb-6 space-y-2 text-sm list-decimal list-inside text-slate-600">
-                  <li>Appuyez sur le bouton ci-dessous pour ouvrir Wave</li>
-                  <li>Validez le paiement de {info.amount} F</li>
-                  <li>Envoyez le reçu complet à l&apos;assistance WhatsApp</li>
-                </ol>
+            <button
+              onClick={openWave}
+              disabled={!info.waveUrl}
+              className="w-full py-4 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-black text-sm uppercase shadow-lg shadow-sky-900/20 flex items-center justify-center gap-2 active:scale-[0.98] transition disabled:opacity-50"
+            >
+              <Wallet size={20} />
+              Ouvrir Wave &amp; payer {info.amount} F
+              <ExternalLink size={16} />
+            </button>
 
-                <button
-                  onClick={openWave}
-                  disabled={!info.waveUrl}
-                  className="w-full py-4 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-black text-sm uppercase shadow-lg shadow-sky-900/20 flex items-center justify-center gap-2 active:scale-[0.98] transition disabled:opacity-50"
-                >
-                  <Wallet size={20} />
-                  Ouvrir Wave &amp; payer {info.amount} F
-                  <ExternalLink size={16} />
-                </button>
-
-                <a
-                  href={assistanceWa}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="mt-3 w-full py-3.5 rounded-2xl bg-slate-900 text-white font-black text-xs uppercase flex items-center justify-center gap-2 active:scale-[0.98] transition"
-                >
-                  Envoyer mon reçu à l&apos;assistance
-                </a>
-              </>
-            )}
+            <a
+              href={assistanceWa}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-3 w-full py-3.5 rounded-2xl bg-slate-900 text-white font-black text-xs uppercase flex items-center justify-center gap-2 active:scale-[0.98] transition"
+            >
+              Envoyer mon reçu à l&apos;assistance
+            </a>
           </>
         </div>
 
         <p className="mt-6 text-center text-[11px] text-slate-400 font-medium px-4">
-          {paymentMode === "geniuspay"
-            ? "Après confirmation GeniusPay, le coursier pourra remettre le colis au livreur."
-            : "Après validation du reçu par notre IA, le coursier pourra remettre le colis au livreur."}
+          Après validation du reçu par notre IA, le coursier pourra remettre le colis au livreur.
         </p>
       </div>
     </div>

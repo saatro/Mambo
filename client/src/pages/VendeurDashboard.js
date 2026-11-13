@@ -140,7 +140,7 @@ const styles = {
   },
 };
 
-// ── Modal d'assistance (AFFICHAGE UNIQUE & FERMETURE IMMÉDIATE) ───────────────
+// ── Modal d'assistance (AFFICHAGE UNIQUE & PERSISTANT) ───────────────
 function AssistantModal({ user }) {
   const [showModal, setShowModal] = useState(false);
 
@@ -150,7 +150,7 @@ function AssistantModal({ user }) {
     const storageKey = `vendeur_assistant_validated_${user.id}`;
     const assistantDoneLocal = localStorage.getItem(storageKey) === 'true';
 
-    // RÈGLE : Si déjà cliqué (local) OU déjà validé en base (contactSaved), la modale ne s'affiche PLUS JAMAIS
+    // Ne s'affiche plus si déjà validé en local OU en base de données[cite: 6]
     if (assistantDoneLocal || user.contactSaved === true) {
       setShowModal(false);
     } else {
@@ -158,18 +158,13 @@ function AssistantModal({ user }) {
     }
   }, [user]);
 
-  // Marque comme validé en local + BDD et ferme la modale
   const markAsDoneAndClose = async () => {
     if (!user?.id) return;
 
-    // 1. Enregistrement local instantané
     const storageKey = `vendeur_assistant_validated_${user.id}`;
     localStorage.setItem(storageKey, 'true');
-
-    // 2. Fermeture immédiate dans le DOM (AVANT toute redirection)
     setShowModal(false);
 
-    // 3. Mise à jour Firestore asynchrone en tâche de fond
     try {
       await updateDoc(doc(db, 'users', user.id), {
         contactSaved: true,
@@ -181,10 +176,7 @@ function AssistantModal({ user }) {
   };
 
   const handleOpenWhatsApp = () => {
-    // 1. FERMER LA MODALE EN PREMIER (avant d'ouvrir WhatsApp)
     markAsDoneAndClose();
-
-    // 2. Ouvrir WhatsApp
     const text = encodeURIComponent("Bonjour Mambo, je valide mon inscription vendeur et mon canal de notification.");
     window.open(`https://wa.me/225${ADMIN_PHONE}?text=${text}`, '_blank');
   };
@@ -194,7 +186,6 @@ function AssistantModal({ user }) {
   return (
     <div style={styles.overlay}>
       <div style={styles.modal}>
-        {/* Croix pour fermer et ne plus jamais afficher */}
         <button 
           type="button" 
           onClick={markAsDoneAndClose}
@@ -297,6 +288,7 @@ function VendeurDashboardContent() {
           logo:         uData?.photoURL    || uData?.logo    || DEFAULT_LOGO,
           telephone:    uData?.telephone   || '',
           jetons:       uData?.jetons      || 0, 
+          categorie:    uData?.categorie   || 'boutique',
         });
 
         unsubP = onSnapshot(
@@ -399,13 +391,13 @@ function VendeurDashboardContent() {
                 <div className="m-search-container" style={{ padding:'16px', display: 'flex', gap: '10px', alignItems: 'center' }}>
                   <div className="m-search-bar" style={{ flex: 1 }}>
                     <Search size={18}/>
-                    <input placeholder="Produit…" onChange={e => setSearchTerm(e.target.value)}/>
+                    <input placeholder="Article / Bien / Véhicule…" onChange={e => setSearchTerm(e.target.value)}/>
                   </div>
                   <button 
                     className="m-add-fab" 
                     onClick={() => { 
                       if (products.length >= 5 && (userProfile?.jetons || 0) < 100) {
-                        toast.error("Limite de 5 produits gratuits atteinte. Rechargez votre compte jetons (100 F requis pour ce produit).");
+                        toast.error("Limite de 5 articles gratuits atteinte. Rechargez votre compte jetons (100 F requis).");
                         setShowRechargeModal(true);
                         return;
                       }
@@ -422,7 +414,15 @@ function VendeurDashboardContent() {
                     <div key={p.id} className="m-product-card" onClick={() => { setEditingProduct(p); setShowModal(true); }}>
                       <div className="m-card-img-wrapper" style={{ position: 'relative' }}>
                         <img src={p.images?.[0] || p.image || DEFAULT_PRODUCT} alt={p.nom} onError={(e) => { e.target.src = DEFAULT_PRODUCT; }} />
-                        {(p.valeurUnite || p.unite) && (
+                        {p.type === 'immobilier' ? (
+                          <span style={{ position: 'absolute', bottom: 6, right: 6, background: 'rgba(15, 23, 42, 0.75)', color: '#fff', fontSize: '9px', fontWeight: '800', padding: '2px 6px', borderRadius: '6px' }}>
+                            {p.pieces ? `${p.pieces} p.` : ''} {p.superficie ? `/ ${p.superficie}` : ''}
+                          </span>
+                        ) : p.type === 'vehicule' ? (
+                          <span style={{ position: 'absolute', bottom: 6, right: 6, background: 'rgba(15, 23, 42, 0.75)', color: '#fff', fontSize: '9px', fontWeight: '800', padding: '2px 6px', borderRadius: '6px' }}>
+                            {p.annee || ''} {p.kilometrage ? `• ${p.kilometrage}` : ''}
+                          </span>
+                        ) : (p.valeurUnite || p.unite) && (
                           <span style={{ position: 'absolute', bottom: 6, right: 6, background: 'rgba(15, 23, 42, 0.75)', color: '#fff', fontSize: '9px', fontWeight: '800', padding: '2px 6px', borderRadius: '6px' }}>
                             {p.valeurUnite ? `${p.valeurUnite} ` : ''}/{p.unite || 'pièce'}
                           </span>
@@ -434,7 +434,7 @@ function VendeurDashboardContent() {
                           <div>
                             <strong style={{ fontSize: '13px', color: '#6d28d9' }}>{Number(p.prix || 0).toLocaleString()} F</strong>
                             <span style={{ fontSize: '10px', color: '#64748b', display: 'block' }}>
-                              {p.valeurUnite ? `${p.valeurUnite} ` : ''}/{p.unite || 'pièce'}
+                              {p.type === 'immobilier' ? (p.categorie || 'Immobilier') : p.type === 'vehicule' ? (p.marque || 'Véhicule') : (p.valeurUnite ? `${p.valeurUnite} / ${p.unite || 'pièce'}` : (p.unite || 'pièce'))}
                             </span>
                           </div>
                           <ChevronRight size={16} className="m-chevron-icon"/>
@@ -475,7 +475,7 @@ function VendeurDashboardContent() {
           onClick={() => setActiveTab('stock')}
         >
           <Package size={22} strokeWidth={activeTab === 'stock' ? 2.5 : 1.8} />
-          <span style={styles.navLabel}>Stock</span>
+          <span style={styles.navLabel}>Articles</span>
         </button>
 
         <button 
@@ -910,20 +910,24 @@ function RechargeModal({ user, onClose }) {
   );
 }
 
-// ── Modal Produit ─────────────────────────────────────────────────────────────
+// ── Modal Produit & Services (Avec Scroll & Catégorie par défaut) ─────────────
 function ProductModal({ user, product, productCount, onClose, onRequireRecharge }) {
-  const [type, setType]       = useState('boutique');
+  // Détection automatique de la catégorie par défaut du vendeur
+  const defaultCategory = normalizeCategoryId(user?.categorie || 'boutique');
+  
+  const [type, setType]       = useState(defaultCategory);
   const [loading, setLoading] = useState(false);
   const [images, setImages]   = useState([]);
   const [f, setF]             = useState({
-    nom: '', prix: '', stock: '1', description: '', categorie: '', unite: 'pièce', valeurUnite: '1'
+    nom: '', prix: '', stock: '1', description: '', categorie: '', unite: 'pièce', valeurUnite: '1',
+    pieces: '', superficie: '', localisationBien: '', annee: '', kilometrage: '', transmission: ''
   });
 
   const subCats = useMemo(() => getSubCategories(type), [type]);
 
   useEffect(() => {
     if (product) {
-      const t = normalizeCategoryId(product.type || 'boutique');
+      const t = normalizeCategoryId(product.type || defaultCategory);
       setType(t);
       const existingImages = product.images || (product.image ? [product.image] : []);
       setImages(existingImages.map((url) =>
@@ -933,15 +937,24 @@ function ProductModal({ user, product, productCount, onClose, onRequireRecharge 
         ...product, 
         categorie: product.categorie || getSubCategories(t)[0], 
         unite: product.unite || 'pièce',
-        valeurUnite: product.valeurUnite || '1'
+        valeurUnite: product.valeurUnite || '1',
+        pieces: product.pieces || '',
+        superficie: product.superficie || '',
+        localisationBien: product.localisationBien || '',
+        annee: product.annee || '',
+        kilometrage: product.kilometrage || '',
+        transmission: product.transmission || ''
       });
     } else {
-      const cats = getSubCategories('boutique');
-      setType('boutique');
+      const cats = getSubCategories(defaultCategory);
+      setType(defaultCategory);
       setImages([]);
-      setF({ nom: '', prix: '', stock: '1', description: '', categorie: cats[0], unite: 'pièce', valeurUnite: '1' });
+      setF({ 
+        nom: '', prix: '', stock: '1', description: '', categorie: cats[0], unite: 'pièce', valeurUnite: '1',
+        pieces: '', superficie: '', localisationBien: '', annee: '', kilometrage: '', transmission: ''
+      });
     }
-  }, [product]);
+  }, [product, defaultCategory]);
 
   const handleTypeChange = (val) => {
     const resolved = normalizeCategoryId(val);
@@ -962,7 +975,7 @@ function ProductModal({ user, product, productCount, onClose, onRequireRecharge 
     if (requiresFee) {
       const currentJetons = user?.jetons || 0;
       if (currentJetons < 100) {
-        toast.error("Solde de jetons insuffisant (100 jetons requis pour ce produit supplémentaire).");
+        toast.error("Solde de jetons insuffisant (100 jetons requis pour cet article supplémentaire).");
         onClose();
         onRequireRecharge();
         return;
@@ -1007,6 +1020,16 @@ function ProductModal({ user, product, productCount, onClose, onRequireRecharge 
         vendeurId:   user.id,
         nomBoutique: user?.nomBoutique || user?.enseigne || user?.nomComplet || '',
         updatedAt:   serverTimestamp(),
+        ...(type === 'immobilier' && {
+          pieces: f.pieces || '',
+          superficie: f.superficie || '',
+          localisationBien: f.localisationBien || ''
+        }),
+        ...(type === 'vehicule' && {
+          annee: f.annee || '',
+          kilometrage: f.kilometrage || '',
+          transmission: f.transmission || ''
+        })
       };
 
       const batch = writeBatch(db);
@@ -1027,7 +1050,7 @@ function ProductModal({ user, product, productCount, onClose, onRequireRecharge 
       await batch.commit();
 
       onClose();
-      toast.success(requiresFee ? 'Produit publié ! 100 jetons ont été déduits de votre compte.' : 'Produit enregistré avec succès !');
+      toast.success(requiresFee ? 'Article publié ! 100 jetons ont été déduits de votre compte.' : 'Article enregistré avec succès !');
     } catch (err) {
       toast.error(err.message || "Erreur lors de l'enregistrement");
     } finally {
@@ -1039,53 +1062,102 @@ function ProductModal({ user, product, productCount, onClose, onRequireRecharge 
     <div className="m-modal-fs fade-in">
       <div className="m-modal-header">
         <button type="button" onClick={onClose}><X size={24}/></button>
-        <h3>{product ? 'Modifier' : 'Nouveau Produit'} {productCount >= 5 && !product ? '(Facturé 100 jetons)' : ''}</h3>
+        <h3>{product ? 'Modifier' : 'Nouvel Article'} {productCount >= 5 && !product ? '(Facturé 100 jetons)' : ''}</h3>
         <button type="button" onClick={handleSave} className="m-save-btn" disabled={loading}>
           {loading ? <Loader2 className="animate-spin" size={20}/> : 'Publier'}
         </button>
       </div>
 
-      <div className="m-modal-scroll-body" style={{ padding: 20 }}>
+      {/* Ajout du défilement fluide pour le corps du modal */}
+      <div className="m-modal-scroll-body" style={{ padding: 20, overflowY: 'auto', maxHeight: 'calc(100vh - 70px)' }}>
         <CategorieDynamique mode="selection" categorie={type} onSelect={handleTypeChange}/>
         <CategorieDynamique mode="photos-only" categorie={type} images={images} setImages={setImages}/>
 
         <div style={{ marginTop: 12 }}>
-          <FormField label="Nom de l'article *">
-            <input type="text" value={f.nom || ''} onChange={e => setF({ ...f, nom: e.target.value })} placeholder="Ex: Huile de palme, Riz local..." />
-          </FormField>
+          {type === 'immobilier' ? (
+            <FormField label="Titre du bien (Ex: Villa 4 pièces avec piscine) *">
+              <input type="text" value={f.nom || ''} onChange={e => setF({ ...f, nom: e.target.value })} placeholder="Ex: Appartement meublé 2 pièces..." />
+            </FormField>
+          ) : type === 'vehicule' ? (
+            <FormField label="Modèle et marque du véhicule *">
+              <input type="text" value={f.nom || ''} onChange={e => setF({ ...f, nom: e.target.value })} placeholder="Ex: Toyota RAV4 2020..." />
+            </FormField>
+          ) : (
+            <FormField label="Nom de l'article *">
+              <input type="text" value={f.nom || ''} onChange={e => setF({ ...f, nom: e.target.value })} placeholder="Ex: Huile de palme, Riz local..." />
+            </FormField>
+          )}
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <FormField label="Prix (F CFA) *">
+            <FormField label={type === 'immobilier' ? 'Loyer / Prix (F CFA) *' : type === 'vehicule' ? 'Prix de vente / Location *' : 'Prix (F CFA) *'}>
               <input type="number" value={f.prix || ''} onChange={e => setF({ ...f, prix: e.target.value })} placeholder="0" />
             </FormField>
-            <FormField label="Stock disponible">
-              <input type="text" value={f.stock || ''} onChange={e => setF({ ...f, stock: e.target.value })} placeholder="1" />
-            </FormField>
+
+            {type === 'immobilier' ? (
+              <FormField label="Superficie (m²)">
+                <input type="text" value={f.superficie || ''} onChange={e => setF({ ...f, superficie: e.target.value })} placeholder="Ex: 150 m²" />
+              </FormField>
+            ) : type === 'vehicule' ? (
+              <FormField label="Année de fabrication">
+                <input type="number" value={f.annee || ''} onChange={e => setF({ ...f, annee: e.target.value })} placeholder="Ex: 2021" />
+              </FormField>
+            ) : (
+              <FormField label="Stock disponible">
+                <input type="text" value={f.stock || ''} onChange={e => setF({ ...f, stock: e.target.value })} placeholder="1" />
+              </FormField>
+            )}
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <FormField label="Quantité / Contenance">
-              <input 
-                type="number" 
-                step="any" 
-                value={f.valeurUnite || ''} 
-                onChange={e => setF({ ...f, valeurUnite: e.target.value })} 
-                placeholder="Ex: 1, 5, 500..." 
-              />
-            </FormField>
-            <FormField label="Unité de mesure">
-              <select value={f.unite || 'pièce'} onChange={e => setF({ ...f, unite: e.target.value })}>
-                <option value="pièce">Pièce</option>
-                <option value="kg">Kilogramme (kg)</option>
-                <option value="g">Gramme (g)</option>
-                <option value="litre">Litre (L)</option>
-                <option value="ml">Millilitre (ml)</option>
-                <option value="paquet">Paquet</option>
-                <option value="botte">Botte</option>
-                <option value="portion">Portion</option>
-              </select>
-            </FormField>
-          </div>
+          {type === 'immobilier' && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <FormField label="Nombre de pièces">
+                <input type="text" value={f.pieces || ''} onChange={e => setF({ ...f, pieces: e.target.value })} placeholder="Ex: 3 Pièces" />
+              </FormField>
+              <FormField label="Quartier / Localisation">
+                <input type="text" value={f.localisationBien || ''} onChange={e => setF({ ...f, localisationBien: e.target.value })} placeholder="Ex: Cocody Riviera 2" />
+              </FormField>
+            </div>
+          )}
+
+          {type === 'vehicule' && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <FormField label="Kilométrage">
+                <input type="text" value={f.kilometrage || ''} onChange={e => setF({ ...f, kilometrage: e.target.value })} placeholder="Ex: 45 000 km" />
+              </FormField>
+              <FormField label="Transmission">
+                <select value={f.transmission || 'Automatique'} onChange={e => setF({ ...f, transmission: e.target.value })}>
+                  <option value="Automatique">Automatique</option>
+                  <option value="Manuelle">Manuelle</option>
+                </select>
+              </FormField>
+            </div>
+          )}
+
+          {type !== 'immobilier' && type !== 'vehicule' && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <FormField label="Quantité / Contenance">
+                <input 
+                  type="number" 
+                  step="any" 
+                  value={f.valeurUnite || ''} 
+                  onChange={e => setF({ ...f, valeurUnite: e.target.value })} 
+                  placeholder="Ex: 1, 5, 500..." 
+                />
+              </FormField>
+              <FormField label="Unité de mesure">
+                <select value={f.unite || 'pièce'} onChange={e => setF({ ...f, unite: e.target.value })}>
+                  <option value="pièce">Pièce</option>
+                  <option value="kg">Kilogramme (kg)</option>
+                  <option value="g">Gramme (g)</option>
+                  <option value="litre">Litre (L)</option>
+                  <option value="ml">Millilitre (ml)</option>
+                  <option value="paquet">Paquet</option>
+                  <option value="botte">Botte</option>
+                  <option value="portion">Portion</option>
+                </select>
+              </FormField>
+            </div>
+          )}
 
           <FormField label="Catégorie *">
             <select value={f.categorie || ''} onChange={e => setF({ ...f, categorie: e.target.value })}>
@@ -1093,8 +1165,8 @@ function ProductModal({ user, product, productCount, onClose, onRequireRecharge 
             </select>
           </FormField>
 
-          <FormField label="Description">
-            <textarea rows={3} value={f.description || ''} onChange={e => setF({ ...f, description: e.target.value })} placeholder="Précisions sur l'article..."/>
+          <FormField label={type === 'immobilier' ? 'Description détaillée du bien' : type === 'vehicule' ? 'État et options du véhicule' : 'Description'}>
+            <textarea rows={3} value={f.description || ''} onChange={e => setF({ ...f, description: e.target.value })} placeholder="Précisions sur l'article, commodités ou conditions..."/>
           </FormField>
         </div>
       </div>
@@ -1207,7 +1279,7 @@ function ProfileView({ user, stats, onOpenRecharge }) {
           <strong style={{ display: 'block', fontSize: 14 }}>{stats.totalVentes || 0}</strong>
         </div>
         <div style={{ background: '#f8fafc', padding: 12, borderRadius: 12, textAlign: 'center' }}>
-          <small style={{ fontSize: 10, color: '#64748b' }}>Produits</small>
+          <small style={{ fontSize: 10, color: '#64748b' }}>Articles</small>
           <strong style={{ display: 'block', fontSize: 14 }}>{stats.totalProduits || 0}</strong>
         </div>
       </div>

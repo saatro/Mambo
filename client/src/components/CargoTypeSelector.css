@@ -1,0 +1,83 @@
+/* src/components/CargoTypeSelector.css */
+.cargo-selector {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 0;
+}
+.cargo-selector-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0;
+}
+.cargo-selector-sub {
+  font-size: 12px;
+  color: #64748b;
+  margin: 0 0 6px;
+}
+.cargo-selector-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cargo-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+.cargo-card:hover:not(:disabled) {
+  border-color: #94a3b8;
+  background: #f8fafc;
+}
+.cargo-card.is-selected {
+  border-color: #2563eb;
+  background: #eff6ff;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+.cargo-card:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.cargo-card-icon {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: #f1f5f9;
+  color: #2563eb;
+}
+.cargo-card.is-selected .cargo-card-icon {
+  background: #2563eb;
+  color: #fff;
+}
+.cargo-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.cargo-card-label {
+  font-size: 14px;
+  font-weight: 800;
+  color: #0f172a;
+}
+.cargo-card-capacity {
+  font-size: 12px;
+  font-weight: 700;
+  color: #2563eb;
+}
+.cargo-card-desc {
+  font-size: 11px;
+  color: #64748b;
+  line-height: 1.35;
+}
