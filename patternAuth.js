@@ -64,6 +64,9 @@ export function normPattern(input, minLen = 3) {
   return input.join("");
 }
 
+const WELCOME_BONUS_ROLES = ["livreur", "livreur-externe"];
+const WELCOME_BONUS_JETONS = 3000;
+
 export function registerPatternAuth(app, { admin, db, verifyFirebaseToken, logger = console }) {
   const SECRET = process.env.PATTERN_SECRET || process.env.VERIFY_SECRET || "";
   const WEB_API_KEY = process.env.FIREBASE_WEB_API_KEY || "";
@@ -353,6 +356,25 @@ export function registerPatternAuth(app, { admin, db, verifyFirebaseToken, logge
           if (!lv.ok) return deny(res, userKey);
         }
         await storePattern(uid, patternStr, purpose);
+
+        // Bonus de bienvenue des livreurs : crédité UNE SEULE FOIS par le serveur
+        // (les règles Firestore interdisent au client de s'attribuer des jetons).
+        if (purpose === "register" && WELCOME_BONUS_ROLES.includes(String(u.role || "").toLowerCase())) {
+          try {
+            const userRef = db.collection("users").doc(uid);
+            await db.runTransaction(async (tx) => {
+              const snap = await tx.get(userRef);
+              const d = snap.exists ? snap.data() : {};
+              if (d.welcomeBonusGranted === true) return;
+              tx.update(userRef, {
+                jetons: admin.firestore.FieldValue.increment(WELCOME_BONUS_JETONS),
+                welcomeBonusGranted: true,
+              });
+            });
+          } catch (bonusErr) {
+            logger.warn("⚠️ bonus de bienvenue :", bonusErr.message);
+          }
+        }
       }
 
       const token = await admin.auth().createCustomToken(uid);
