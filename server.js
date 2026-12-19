@@ -123,6 +123,7 @@ app.get("/health", (req, res) => {
 // ==========================================
 // DISTRIBUTION DIRECTE APK ANDROID (SANS LOGIN)
 // ==========================================
+const APK_REDIRECT_URL = (process.env.ANDROID_APK_REDIRECT_URL || "").trim();
 const APK_FILE_PATH =
   process.env.ANDROID_APK_PATH ||
   path.resolve(process.cwd(), "client/android/app/build/outputs/apk/release/app-release.apk");
@@ -157,14 +158,19 @@ function sendAndroidApk(res, isHead = false) {
   return stream.pipe(res);
 }
 
-const APK_REDIRECT_URL = (process.env.ANDROID_APK_REDIRECT_URL || "").trim();
-
 app.head("/apk", (_req, res) => {
   if (APK_REDIRECT_URL) {
     res.setHeader("Location", APK_REDIRECT_URL);
     return res.status(302).end();
   }
   return sendAndroidApk(res, true);
+});
+
+app.get("/apk", (_req, res) => {
+  if (APK_REDIRECT_URL) {
+    return res.redirect(302, APK_REDIRECT_URL);
+  }
+  return sendAndroidApk(res, false);
 });
 
 app.get("/apk", (_req, res) => {
