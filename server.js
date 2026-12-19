@@ -173,12 +173,6 @@ app.get("/apk", (_req, res) => {
   return sendAndroidApk(res, false);
 });
 
-app.get("/apk", (_req, res) => {
-  if (APK_REDIRECT_URL) {
-    return res.redirect(302, APK_REDIRECT_URL);
-  }
-  return sendAndroidApk(res, false);
-});
 
 // ==========================================
 // MIDDLEWARE D'AUTHENTIFICATION FIREBASE
