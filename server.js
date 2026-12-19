@@ -157,8 +157,22 @@ function sendAndroidApk(res, isHead = false) {
   return stream.pipe(res);
 }
 
-app.head("/apk", (_req, res) => sendAndroidApk(res, true));
-app.get("/apk", (_req, res) => sendAndroidApk(res, false));
+const APK_REDIRECT_URL = (process.env.ANDROID_APK_REDIRECT_URL || "").trim();
+
+app.head("/apk", (_req, res) => {
+  if (APK_REDIRECT_URL) {
+    res.setHeader("Location", APK_REDIRECT_URL);
+    return res.status(302).end();
+  }
+  return sendAndroidApk(res, true);
+});
+
+app.get("/apk", (_req, res) => {
+  if (APK_REDIRECT_URL) {
+    return res.redirect(302, APK_REDIRECT_URL);
+  }
+  return sendAndroidApk(res, false);
+});
 
 // ==========================================
 // MIDDLEWARE D'AUTHENTIFICATION FIREBASE
