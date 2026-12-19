@@ -18,6 +18,7 @@ import crypto from "crypto";
 import path from "path";
 import pino from "pino";
 import { registerPatternAuth } from "./patternAuth.js";
+import { registerSaspay } from "./saspay.js";
 
 dotenv.config({ path: path.resolve(process.cwd(), ".env") });
 
@@ -88,12 +89,20 @@ const corsOptions = {
 
 app.use(cors(corsOptions));
 app.options("*", cors(corsOptions));
-app.use(express.json({ limit: "12mb" }));
+app.use(
+  express.json({
+    limit: "12mb",
+    // Corps brut conservé pour vérifier la signature des webhooks (HMAC)
+    verify: (req, _res, buf) => {
+      if (req.originalUrl && req.originalUrl.startsWith("/api/webhook/")) req.rawBody = buf.toString("utf8");
+    },
+  })
+);
 
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 100,
-  skip: (req) => req.path === "/api/verify/status",
+  skip: (req) => req.path === "/api/verify/status" || req.path === "/apk",
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -110,6 +119,46 @@ app.get("/", (req, res) => {
 app.get("/health", (req, res) => {
   res.status(200).json({ status: "OK", timestamp: new Date().toISOString() });
 });
+
+// ==========================================
+// DISTRIBUTION DIRECTE APK ANDROID (SANS LOGIN)
+// ==========================================
+const APK_FILE_PATH =
+  process.env.ANDROID_APK_PATH ||
+  path.resolve(process.cwd(), "client/android/app/build/outputs/apk/release/app-release.apk");
+
+function sendAndroidApk(res, isHead = false) {
+  if (!fs.existsSync(APK_FILE_PATH)) {
+    return res.status(404).json({
+      success: false,
+      error: "APK introuvable sur le serveur.",
+    });
+  }
+
+  const stat = fs.statSync(APK_FILE_PATH);
+  res.setHeader("Content-Type", "application/vnd.android.package-archive");
+  res.setHeader("Content-Disposition", 'attachment; filename="mambo-latest.apk"');
+  res.setHeader("Content-Length", stat.size);
+  res.setHeader("Cache-Control", "public, max-age=3600");
+
+  if (isHead) {
+    return res.status(200).end();
+  }
+
+  const stream = fs.createReadStream(APK_FILE_PATH);
+  stream.on("error", (err) => {
+    console.error("❌ [APK Stream Error] :", err.message);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, error: "Erreur de lecture de l'APK." });
+    } else {
+      res.end();
+    }
+  });
+  return stream.pipe(res);
+}
+
+app.head("/apk", (_req, res) => sendAndroidApk(res, true));
+app.get("/apk", (_req, res) => sendAndroidApk(res, false));
 
 // ==========================================
 // MIDDLEWARE D'AUTHENTIFICATION FIREBASE
@@ -141,7 +190,7 @@ app.post("/api/extract-cni", verifyFirebaseToken, async (req, res) => {
       return res.status(400).json({ success: false, error: "Image manquante." });
     }
 
-    const bufferSize = Buffer.from(imageBase64, 'base64').length;
+    const bufferSize = Buffer.from(imageBase64, "base64").length;
     if (bufferSize > 8 * 1024 * 1024) {
       return res.status(400).json({ success: false, error: "L'image est trop volumineuse (maximum 8 Mo)." });
     }
@@ -479,6 +528,9 @@ app.post("/api/verify/change-phone", verifyFirebaseToken, async (req, res) => {
 
 // Connexion par schéma vérifiée par le serveur (voir patternAuth.js)
 registerPatternAuth(app, { admin, db, verifyFirebaseToken });
+
+// Paiement des commandes par SasPay (checkout hébergé + webhook signé)
+registerSaspay(app, { admin, db, verifyFirebaseToken });
 
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`🚀 Serveur HTTP démarré sur le port ${PORT}`);
