@@ -1,12 +1,12 @@
 import React, { useState, useMemo } from "react";
 import { auth, db } from "../firebase";
-import { signInWithEmailAndPassword, GoogleAuthProvider, signInWithPopup } from "firebase/auth";
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { GoogleAuthProvider, signInWithPopup, signOut } from "firebase/auth";
+import { doc, getDoc } from "firebase/firestore";
 import { useNavigate, Link } from "react-router-dom";
 import { toast, ToastContainer } from "react-toastify";
 import MamboLock from "../components/MamboLock";
 import { Lock, LogIn, ChevronRight, Phone, Loader2, ArrowLeft, MapPin, Shield, RefreshCcw } from "lucide-react";
-import { cleanPhone, generatePatternPassword } from "../mamboUtils";
+import { cleanPhone, patternLogin } from "../mamboUtils";
 import "./LoginLivreurSecteurs.css";
 
 // --- ASSETS ---
@@ -85,8 +85,8 @@ export default function LoginLivreurSecteurs() {
       }
 
       if (currentSector.isRural && userRole !== "admin") {
-        const userZone = (indexData.sectorZone || indexData.zone || "").toLowerCase().trim();
-        if (userZone !== selectedSectorKey) {
+        const userZone = (indexData.sectorZone || indexData.zone || "default").toLowerCase().trim();
+        if (userZone !== selectedSectorKey && userZone !== "default") {
           setLoading(false);
           return toast.error(`Ce compte est enregistré pour une autre zone que ${currentSector.name}.`);
         }
@@ -95,7 +95,6 @@ export default function LoginLivreurSecteurs() {
       setFetchedIndexData(indexData);
       setFetchedPhoneLocal(phoneLocal);
       setPhoneVerified(true);
-      
       
     } catch (error) {
       console.error("Verify Phone Error:", error);
@@ -114,26 +113,13 @@ export default function LoginLivreurSecteurs() {
       return toast.error("Schéma de sécurité trop court (3 points min).");
     }
 
-    const inputPatternString = pattern.join("-");
-    if (fetchedIndexData?.mamboLockPattern && fetchedIndexData.mamboLockPattern !== inputPatternString) {
-      return toast.error("Code schéma incorrect pour ce numéro.");
-    }
+    // SÉCURITÉ : le schéma n'est plus comparé côté client (il n'est plus stocké dans phoneIndex).
+    // La vérification réelle est faite par Firebase Auth lors de la connexion.
 
     setLoading(true);
     try {
-      const technicalEmail = fetchedIndexData.email || `${fetchedPhoneLocal}@livraison-moto.firebaseapp.com`.toLowerCase();
-      const technicalPassword = generatePatternPassword(pattern, fetchedPhoneLocal);
-      
-      try {
-        await signInWithEmailAndPassword(auth, technicalEmail, technicalPassword);
-      } catch (signInErr) {
-        if (signInErr.code === 'auth/user-not-found' || signInErr.code === 'auth/invalid-credential' || signInErr.code === 'auth/wrong-password') {
-          const legacyEmail = `225${fetchedPhoneLocal}@livraison-moto.firebaseapp.com`.toLowerCase();
-          await signInWithEmailAndPassword(auth, legacyEmail, technicalPassword);
-        } else {
-          throw signInErr;
-        }
-      }
+      // Le schéma est vérifié par le serveur (blocage progressif + jeton Firebase)
+      await patternLogin(fetchedPhoneLocal, pattern);
 
       const userRole = (fetchedIndexData.role || "").toLowerCase().trim();
       
@@ -141,8 +127,7 @@ export default function LoginLivreurSecteurs() {
         if (userRole === "livreur") {
           navigate("/livreur-home", { replace: true });
         } else {
-          const finalZone = fetchedIndexData.sectorZone || fetchedIndexData.zone || selectedSectorKey;
-          navigate(`/livreur-secteur/${finalZone}`, { replace: true });
+          navigate(`/livreur-secteur/${selectedSectorKey}`, { replace: true });
         }
       }, 1000);
 
@@ -150,8 +135,10 @@ export default function LoginLivreurSecteurs() {
       console.error("Standard Login Error:", error);
       if (error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
         toast.error("Schéma incorrect.");
+      } else if (error.code === 'auth/too-many-requests') {
+        toast.error(error.message || "Trop de tentatives. Réessayez dans quelques minutes.");
       } else {
-        toast.error(error.message || "Échec de la connexion standard.");
+        toast.error(String(error.code || "").startsWith("mambo/") ? error.message : "Échec de la connexion standard.");
       }
     } finally {
       setLoading(false);
@@ -167,35 +154,17 @@ export default function LoginLivreurSecteurs() {
       const googleCreds = await signInWithPopup(auth, provider);
       const googleUser = googleCreds.user;
       
-      const existingUid = fetchedIndexData?.uid;
-
-      if (existingUid && existingUid !== googleUser.uid) {
-        const oldUserSnap = await getDoc(doc(db, "users", existingUid));
-        if (oldUserSnap.exists()) {
-          const userData = oldUserSnap.data();
-          await setDoc(doc(db, "users", googleUser.uid), {
-            ...userData,
-            uid: googleUser.uid,
-            email: googleUser.email.toLowerCase(),
-            updatedAt: new Date()
-          }, { merge: true });
-
-          if (fetchedPhoneLocal) {
-            await setDoc(doc(db, "phoneIndex", `225${fetchedPhoneLocal}`), {
-              ...fetchedIndexData,
-              uid: googleUser.uid,
-              email: googleUser.email.toLowerCase()
-            }, { merge: true });
-          }
-        }
-      } else if (existingUid === googleUser.uid) {
-        await setDoc(doc(db, "users", googleUser.uid), {
-          email: googleUser.email.toLowerCase(),
-          updatedAt: new Date()
-        }, { merge: true });
+      // SÉCURITÉ : plus aucune copie de profil / réécriture de phoneIndex depuis le client.
+      // Le compte Google doit déjà posséder son propre profil livreur.
+      const ownSnap = await getDoc(doc(db, "users", googleUser.uid));
+      const ownRole = ownSnap.exists() ? String(ownSnap.data().role || "").toLowerCase().trim() : "";
+      if (ownRole !== currentSector.role && ownRole !== "admin") {
+        await signOut(auth);
+        toast.error("Ce compte Google n'est lié à aucun compte livreur. Connectez-vous avec votre numéro et votre schéma.");
+        return;
       }
 
-      const userRole = currentSector.role;
+      const userRole = ownRole === "admin" ? currentSector.role : ownRole;
       toast.success("Connexion Google réussie !");
       setTimeout(() => {
         if (userRole === "livreur") {
@@ -214,12 +183,9 @@ export default function LoginLivreurSecteurs() {
   };
 
   return (
-    <div 
-      className="login-livreur-master"
-   >
+    <div className="login-livreur-master">
        <ToastContainer theme="dark" position="top-center" />
             
-            {/* HEADER CONSERVÉ */}
             <div className="premium-header">
               <h1>Espace Livreur</h1>
               <p>Connexion Partenaire Mambo</p>
@@ -336,8 +302,7 @@ export default function LoginLivreurSecteurs() {
               </form>
             ) : (
               <div className="login-form" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-                <div className="login-pattern-box" style={{ background: "#ffffff", alignItems: "center"
-                  , borderRadius: "16px", padding: "13px", display: "flex", flexDirection: "column", gap: "10px" }}>
+                <div className="login-pattern-box" style={{ background: "#ffffff", alignItems: "center", borderRadius: "16px", padding: "13px", display: "flex", flexDirection: "column", gap: "10px" }}>
                   <div className="pattern-title" style={{ color: "#94a3b8", fontSize: "10px", fontWeight: 700, display: "flex", alignItems: "center", gap: "6px" }}>
                     <Lock size={14} /> TRACEZ VOTRE SCHÉMA
                   </div>
@@ -360,7 +325,6 @@ export default function LoginLivreurSecteurs() {
                     }}
                     style={{
                       padding: '8px',
-                      
                       borderRadius: '11px',
                       border: '1px solid #334155',
                       background: '#1e293b',
@@ -379,12 +343,8 @@ export default function LoginLivreurSecteurs() {
                       padding: '8px',
                       fontSize: '10px',
                       borderRadius: '11px',
-                      
-                      
-                      
                       cursor: 'pointer'
                     }}
-                    
                     disabled={loading || pattern.length < 3}
                   >
                     {loading ? <Loader2 className="animate-spin" size={17} /> : <>VALIDER LE SCHÉMA <LogIn size={16} /></>}

@@ -21,21 +21,21 @@
   padding: 8px 10px;
   box-sizing: border-box;
   height: auto;
-  min-height: 55px;
+  min-height: 60px;
   text-align: center;
   position: relative;
   left: 0;
   right: 0;
-  background: #4f0991;
+  background: #ffffff5d;
   color: #ffffff;
-  border-bottom: 4px solid rgba(233, 195, 5, 0.9);
+  border-bottom: 4px solid rgba(202, 202, 201, 0.648);
   border-radius: 0 0 28px 28px;
   z-index: 30;
   
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 10px 25px -5px rgba(79, 9, 145, 0.3);
+  box-shadow: 0 10px 25px -5px rgba(75, 75, 75, 0.3);
 }
 
 /* Badges de distance */
@@ -50,23 +50,23 @@
 }
 
 .distance-badge-top {
-  background: rgba(50, 50, 50, 0.198) !important;
+  background: rgba(241, 241, 241, 0.813) !important;
   backdrop-filter: blur(8px);
-  padding: 4px 5px !important;
-  border-radius: 14px !important;
+  padding: 1px 1px !important;
+  border-radius: 5px !important;
   display: flex;
   align-items: center;
   gap: 3px;
   box-shadow: none !important;
-  font-size: 11px !important;
+  font-size: 10px !important;
   font-weight: 600;
-  color: #f8d004 !important;
+  color: #2c2c2c !important;
   border: 1px solid rgba(240, 193, 7, 0.201);
 }
 
 .distance-badge-top.time-badge {
-  background: rgba(15, 23, 42, 0.26) !important;
-  color: #38bdf8 !important;
+  background: rgba(251, 251, 251, 0.86) !important;
+  color: #262626 !important;
   border: 1px solid rgba(56, 191, 248, 0.226) !important;
 }
 
@@ -77,7 +77,7 @@
   position: absolute;
   top: 15px;
   left: 10px;
-  background: rgba(103, 3, 154, 0.468);
+  background: rgba(255, 254, 255, 0.976);
   padding: 8px 16px;
   border-radius: 14px;
  
@@ -85,24 +85,24 @@
   align-self: center;
   justify-self: center;
   gap: 10px;
-  box-shadow: 0 2px 13px rgba(170, 2, 196, 0.296);
+  box-shadow: 0 2px 13px rgba(110, 109, 110, 0.296);
   z-index: 1000;
-  max-width: 65%;
-  border: 2px solid #e7e6e792;
+  max-width: 55%;
+  border: 2px solid #fbfbfb;
 }
 
 .client-dot-small {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #f5cd04;
+  background: #8d04f5;
   flex-shrink: 0;
 }
 
 .current-location-badge span {
   font-size: 10px;
   font-weight: 700;
-  color: #f2f3f5;
+  color: #2b2b2b;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -175,23 +175,23 @@
 }
 
 .sector-pill-btn {
-  background: #e4e4e444;
-  color: #fcfcfc;
+  background: #fffefefb;
+  color: #6505e4;
   margin-top: 8px;
   right: -20px;
   border: 2px solid rgba(255, 255, 255, 0.671);
-  padding: 5px 13px;
+  padding: 2px 4px;
   border-radius: 13px;
   display: flex;
   margin-left: 68% !important;
   gap: 8px;
-  font-size: 9px;
+  font-size: 8px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
   cursor: pointer;
 }
 
 .sector-pill-btn strong {
-  color: var(--primary-yellow, #f5cd04);
+  color: var(--primary-yellow, #2b2b2b);
 }
 
 .sector-dropdown-menu {
@@ -442,10 +442,11 @@
 }
 
 .vehicle-img {
-  width: 50px;
-  height: 38px;
+  width: 100%;
+  height: 60%;
   object-fit: contain;
-  margin-bottom: -13px;
+  margin-top: -21px;
+  margin-bottom: -21px;
 }
 
 .vehicle-info {
@@ -466,7 +467,7 @@
   font-size: 12px;
   font-weight: 900;
   color: #0f172a;
-  margin-bottom: -45px;
+  margin-bottom: -65px;
   padding: 1px 0;
 }
 
@@ -487,6 +488,13 @@
   font-size: 11px;
   font-weight: 800;
   box-shadow: 0 6px 16px rgba(29, 29, 29, 0.287);
+  .vehicle-img {
+  width: 100%;
+  height: 60%;
+  object-fit: contain;
+  margin-top: -13px;
+  margin-bottom: -21px;
+}
 }
 
 .vehicle-card.selected .vehicle-price {
@@ -806,282 +814,14 @@
   object-fit: cover;
 }
 
-/* ========================================
-   🎭 PANNEAU MARCHÉ COULISSANT (BOTTOM SHEET)
-   ======================================== */
-.market-overlay-panel {
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  display: flex;
-  align-items: flex-end;
-  pointer-events: none;
-}
 
-.market-overlay-panel.full-screen {
-  align-items: flex-start; /* Pour le mode plein écran */
-}
-
-.market-panel-inner {
-  width: 100%;
-  height: 62vh;
-  background: #ffffff;
-  border-radius: 28px 28px 0 0;
-  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.2);
-  display: flex;
-  flex-direction: column;
-  pointer-events: auto; /* Réactive les clics sur le panneau */
-  transition: height 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  overflow: hidden;
-  position: relative;
-  z-index: 10000; /* Plus haut que le fond flouté */
-}
-
-.market-overlay-panel.full-screen .market-panel-inner {
-  height: 100%;
-  border-radius: 0;
-  box-shadow: none;
-}
-
-/* Poignée de glissement */
-.market-drag-handle {
-  width: 40px;
-  height: 5px;
-  background: #cbd5e1;
-  border-radius: 4px;
-  margin: 10px auto 4px;
-  flex-shrink: 0;
-}
-
-/* En-tête */
-.market-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 16px;
-  border-bottom: 1px solid #f1f5f9;
-  flex-shrink: 0;
-}
-
-.market-tab {
-  background: transparent;
-  border: none;
-  font-size: 15px;
-  font-weight: 800;
-  color: #94a3b8;
-  cursor: pointer;
-  padding-bottom: 4px;
-  transition: all 0.2s ease;
-  position: relative;
-}
-
-.market-tab.active {
-  color: #0f172a;
-}
-
-.market-tab.active::after {
-  content: "";
-  position: absolute;
-  bottom: -13px; /* Aligner avec la bordure */
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: #4f0991;
-  border-radius: 3px 3px 0 0;
-}
-
-.market-icon-btn {
-  background: #f1f5f9;
-  border: none;
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #64748b;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.market-icon-btn:hover {
-  background: #e2e8f0;
-  color: #0f172a;
-}
-
-.market-icon-btn.close {
-  background: #fee2e2;
-  color: #ef4444;
-}
-
-.market-icon-btn.close:hover {
-  background: #fecaca;
-}
-
-/* Contenu défilant */
-.market-content-scroll {
-  flex: 1;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-}
-
-/* Zone de poignée : tap = plein écran, glisser haut/bas = agrandir / réduire / fermer */
-.market-drag-zone {
-  padding: 4px 0 0;
-  cursor: pointer;
-  touch-action: none;
-  flex-shrink: 0;
-}
-
-.market-tabs {
-  display: flex;
-  gap: 20px;
-}
-
-.market-header-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.market-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 10px 16px 4px;
-  padding: 10px 12px;
-  background: #f1f5f9;
-  border: 1.5px solid #e2e8f0;
-  border-radius: 14px;
-  flex-shrink: 0;
-}
-
-.market-search input {
-  flex: 1;
-  border: none;
-  background: transparent;
-  outline: none;
-  font-size: 14px;
-  font-weight: 600;
-  color: #0f172a;
-}
-
-.market-content-scroll {
-  padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
-}
-
-.market-state {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 40px 12px;
-  color: #94a3b8;
-  font-size: 13px;
-  font-weight: 700;
-  text-align: center;
-}
-
-.market-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-}
-
-@media (min-width: 640px) {
-  .market-grid { grid-template-columns: repeat(3, 1fr); }
-}
-
-.market-product-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 18px;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
-}
-
-.market-product-img {
-  width: 100%;
-  aspect-ratio: 1 / 1;
-  background: #f1f5f9;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 32px;
-}
-
-.market-product-img img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.market-product-info {
-  padding: 8px 10px 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.market-product-name {
-  font-size: 12px;
-  font-weight: 800;
-  color: #0f172a;
-  line-height: 1.25;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  line-clamp: 2; /* propriété standard (compatibilité) */
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.market-product-shop {
-  font-size: 10px;
-  font-weight: 600;
-  color: #64748b;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.market-product-bottom {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 6px;
-}
-
-.market-product-price {
-  font-size: 13px;
-  font-weight: 900;
-  color: #4f0991;
-}
-
-.market-add-btn {
-  width: 30px;
-  height: 30px;
-  border: none;
-  border-radius: 10px;
-  background: #4f0991;
-  color: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: transform 0.1s ease;
-}
-
-.market-add-btn:active {
-  transform: scale(0.9);
-}
 
 /* ========================================
    🎨 STYLES AUTREFOIS EN CLASSES TAILWIND / STYLE INLINE (préfixe .ch-)
    ======================================== */
 
 /* --- Icônes : la couleur passe par CSS (lucide utilise currentColor) --- */
-.ch-icon-orange { color: #f8f8f8; }
+.ch-icon-orange { color: #595858; }
 .ch-icon-violet { color: #7a0edf; }
 .ch-icon-muted  { color: #94a3b8; }
 
@@ -1279,4 +1019,93 @@
   background: #10b981;
   border-radius: 9999px;
   transition: width 0.5s ease;
+}
+
+
+/* ========================================
+   🖥️ MODE PC (≥ 1024px) : DEUX COLONNES
+   Colonne gauche = formulaire / véhicules / commande
+   Colonne droite = carte
+   ======================================== */
+@media (min-width: 1024px) {
+  .client-home {
+    --ch-sidebar-w: 440px;
+  }
+
+  /* Colonne de gauche (ex-panneau du bas) */
+  .bottom-panel-wrapper {
+    top: 0;
+    bottom: 0;
+    right: auto;
+    left: 0;
+    width: var(--ch-sidebar-w);
+    padding: 0;
+    display: flex;
+    background: #ffffff;
+    box-shadow: 4px 0 24px rgba(0, 0, 0, 0.12);
+    pointer-events: auto;
+  }
+
+  .bottom-panel-card {
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    padding: 16px;
+    border: 0;
+    border-right: 1px solid #e2e8f0;
+    border-radius: 0;
+    background: #ffffff;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+    overflow-y: auto;
+    justify-content: flex-start;
+  }
+
+  /* La carte occupe la colonne de droite */
+  .map-fullscreen {
+    left: var(--ch-sidebar-w);
+    width: auto;
+  }
+
+  /* L'en-tête (secteur, position, distance) ne couvre que la carte */
+  .home-header {
+    margin-left: var(--ch-sidebar-w);
+    width: calc(100% - var(--ch-sidebar-w));
+  }
+
+  /* Carte « course active » centrée sur la carte, en bas */
+  .ch-course {
+    left: calc(var(--ch-sidebar-w) + 16px);
+    right: 16px;
+    bottom: 24px;
+  }
+
+  /* Recherche de destination : reste dans la colonne de gauche */
+  .search-overlay-modal {
+    right: auto !important;
+    width: var(--ch-sidebar-w) !important;
+    box-sizing: border-box;
+    border-right: 1px solid #e2e8f0;
+    box-shadow: 4px 0 24px rgba(0, 0, 0, 0.12);
+  }
+
+  /* Marché : prend la place de la colonne de gauche */
+  .market-overlay-panel {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: var(--ch-sidebar-w);
+    z-index: 9999;
+    align-items: stretch;
+  }
+  .market-overlay-panel .market-panel-inner {
+    height: 100% !important;
+    border-radius: 0;
+  }
+}
+
+@media (min-width: 1600px) {
+  .client-home {
+    --ch-sidebar-w: 480px;
+  }
 }

@@ -10,13 +10,35 @@ import './UploadRecu.css';
 
 const ADMIN_PHONE = '0778073456';
 const WAVE_LINK = 'https://pay.wave.com/m/M_ci_fAQd8MgriWne/c/ci/';
-const API_BASE = process.env.REACT_APP_API_URL || "https://mambo-livraison-service-web.onrender.com";
+const API_BASE = (
+  process.env.REACT_APP_API_URL || "https://mambo-livraison-service-web.onrender.com"
+).replace(/\/+$/, '');
+
+function extractCheckoutUrl(payload) {
+  if (!payload || typeof payload !== "object") return null;
+  const candidates = [
+    payload.checkout_url,
+    payload.checkoutUrl,
+    payload.payment_url,
+    payload.paymentUrl,
+    payload.authorization_url,
+    payload.url,
+    payload.data?.checkout_url,
+    payload.data?.checkoutUrl,
+    payload.data?.payment_url,
+    payload.data?.paymentUrl,
+    payload.data?.authorization_url,
+    payload.data?.url,
+  ];
+  const found = candidates.find((u) => typeof u === "string" && /^https?:\/\//i.test(u.trim()));
+  return found ? found.trim() : null;
+}
 
 export default function UploadRecu() {
   const navigate = useNavigate();
   const [userData, setUserData] = useState(null);
   const [whatsappOpened, setWhatsappOpened] = useState(false);
-  const [paymentMode, setPaymentMode] = useState('geniuspay'); // 'geniuspay' | 'wave'
+  const [paymentMode, setPaymentMode] = useState('saspay'); // 'saspay' | 'wave'
   const [amount, setAmount] = useState('');
   const [isPaying, setIsPaying] = useState(false);
   const [message, setMessage] = useState(null);
@@ -31,13 +53,13 @@ export default function UploadRecu() {
     return unsub;
   }, [navigate]);
 
-  // Écoute crédit automatique après GeniusPay
+  // Écoute crédit automatique après SasPay
   useEffect(() => {
     if (!pendingRechargeId) return;
     const unsub = onSnapshot(doc(db, 'recharges_solde', pendingRechargeId), (snap) => {
       if (!snap.exists()) return;
       const d = snap.data();
-      if (d.status === 'credite') {
+      if (d.status === 'credite' || d.paymentStatus === 'payment_validated') {
         setIsPaying(false);
         setMessage({
           type: 'success',
@@ -65,7 +87,7 @@ export default function UploadRecu() {
     window.open(WAVE_LINK, '_blank');
   };
 
-  const handleGeniusPay = async () => {
+  const handleSasPay = async () => {
     const montant = parseInt(String(amount).replace(/[^0-9]/g, ''), 10);
     if (!montant || montant <= 0) {
       setMessage({ type: 'error', text: 'Indiquez un montant valide.' });
@@ -83,7 +105,7 @@ export default function UploadRecu() {
     }
 
     setIsPaying(true);
-    setMessage({ type: 'loading', text: 'Création du paiement GeniusPay…' });
+    setMessage({ type: 'loading', text: 'Création du paiement SasPay…' });
 
     try {
       const rechargeId = `RCH_${userData.id.slice(0, 8)}_${Date.now()}`;
@@ -91,13 +113,13 @@ export default function UploadRecu() {
         userId: userData.id,
         userName: userData.nomComplet || userData.nom || 'Livreur',
         montant,
-        status: 'pending_geniuspay',
-        paymentMethod: 'geniuspay_api',
+        status: 'pending_saspay',
+        paymentMethod: 'saspay_api',
         createdAt: serverTimestamp(),
       });
 
       const token = await auth.currentUser.getIdToken();
-      const res = await fetch(`${API_BASE}/api/payment/geniuspay`, {
+      const res = await fetch(`${API_BASE}/api/payments/saspay/init`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -105,29 +127,38 @@ export default function UploadRecu() {
         },
         body: JSON.stringify({
           amount: montant,
-          customerPhone: String(phone).replace(/\s/g, ''),
+          phone: String(phone).replace(/\s/g, ''),
           customerName: userData.nomComplet || userData.nom || 'Livreur Mambo',
           orderId: rechargeId,
-          paymentType: 'recharge_solde',
+          purpose: 'recharge_solde',
           userId: userData.id,
         }),
       });
 
       const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Impossible de générer le lien GeniusPay.');
+      if (!res.ok || data.success === false) {
+        throw new Error(
+          typeof data?.error === 'string'
+            ? data.error
+            : 'Impossible de générer le paiement SasPay.'
+        );
       }
-      if (!data.paymentUrl) throw new Error('Lien GeniusPay manquant.');
 
+      const paymentUrl = extractCheckoutUrl(data);
       setPendingRechargeId(rechargeId);
-      window.open(data.paymentUrl, '_blank', 'noopener,noreferrer');
+      if (paymentUrl) {
+        window.open(paymentUrl, '_blank', 'noopener,noreferrer');
+      }
+
       setMessage({
         type: 'info',
-        text: 'Lien GeniusPay ouvert. Finalisez le paiement — votre solde sera crédité automatiquement.',
+        text: paymentUrl
+          ? 'Lien SasPay ouvert. Finalisez le paiement — votre solde sera crédité automatiquement.'
+          : 'Paiement SasPay initié. Votre solde sera crédité automatiquement dès confirmation.',
       });
     } catch (err) {
       console.error(err);
-      setMessage({ type: 'error', text: err.message || 'Erreur GeniusPay.' });
+      setMessage({ type: 'error', text: err.message || 'Erreur SasPay.' });
       setIsPaying(false);
     }
   };
@@ -142,8 +173,8 @@ export default function UploadRecu() {
         <div className="ur-badge"><Zap size={12} fill="currentColor" /> Rechargement Solde</div>
         <h1 className="ur-title">Rechargement</h1>
         <p className="ur-subtitle">
-          {paymentMode === 'geniuspay'
-            ? 'Payez via GeniusPay — crédit automatique de votre solde.'
+          {paymentMode === 'saspay'
+            ? 'Payez via SasPay — crédit automatique de votre solde.'
             : 'Ouvrez WhatsApp puis effectuez votre paiement Wave et partagez le reçu.'}
         </p>
 
@@ -151,20 +182,20 @@ export default function UploadRecu() {
         <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
           <button
             type="button"
-            onClick={() => setPaymentMode('geniuspay')}
+            onClick={() => setPaymentMode('saspay')}
             style={{
               flex: 1,
               padding: '10px 8px',
               borderRadius: 12,
-              border: paymentMode === 'geniuspay' ? '2px solid #0284c7' : '1px solid #e2e8f0',
-              background: paymentMode === 'geniuspay' ? '#e0f2fe' : '#f8fafc',
-              color: paymentMode === 'geniuspay' ? '#0369a1' : '#64748b',
+              border: paymentMode === 'saspay' ? '2px solid #0284c7' : '1px solid #e2e8f0',
+              background: paymentMode === 'saspay' ? '#e0f2fe' : '#f8fafc',
+              color: paymentMode === 'saspay' ? '#0369a1' : '#64748b',
               fontWeight: 800,
               fontSize: 11,
               cursor: 'pointer',
             }}
           >
-            GeniusPay (auto)
+            SasPay (auto)
           </button>
           <button
             type="button"
@@ -211,7 +242,7 @@ export default function UploadRecu() {
           </div>
         )}
 
-        {paymentMode === 'geniuspay' ? (
+        {paymentMode === 'saspay' ? (
           <div className="ur-timeline">
             <div className="ur-time-item ur-time-active">
               <div className="ur-time-badge">1</div>
@@ -241,11 +272,11 @@ export default function UploadRecu() {
             <div className={`ur-time-item ${amount ? 'ur-time-active' : 'ur-time-locked'}`}>
               <div className="ur-time-badge">2</div>
               <div className="ur-time-content">
-                <h3>2. Payer avec GeniusPay</h3>
+                <h3>2. Payer avec SasPay</h3>
                 <p>Validation automatique — pas besoin d&apos;envoyer de reçu.</p>
                 <button
                   className="ur-wave-btn-timeline"
-                  onClick={handleGeniusPay}
+                  onClick={handleSasPay}
                   disabled={isPaying || !amount}
                   style={{ opacity: isPaying || !amount ? 0.6 : 1 }}
                 >
@@ -255,7 +286,7 @@ export default function UploadRecu() {
                     </>
                   ) : (
                     <>
-                      <ExternalLink size={14} /> Payer {amount ? `${Number(amount).toLocaleString()} F` : ''} via GeniusPay
+                      <ExternalLink size={14} /> Payer {amount ? `${Number(amount).toLocaleString()} F` : ''} via SasPay
                     </>
                   )}
                 </button>
@@ -298,8 +329,8 @@ export default function UploadRecu() {
         )}
 
         <p className="ur-footer-notice">
-          {paymentMode === 'geniuspay'
-            ? 'GeniusPay crédite votre solde automatiquement dès confirmation du paiement.'
+          {paymentMode === 'saspay'
+            ? 'SasPay crédite votre solde automatiquement dès confirmation du paiement.'
             : 'Le contrôle du reçu complet depuis l\'interface Wave garantit le crédit automatique et rapide de votre solde.'}
         </p>
       </div>

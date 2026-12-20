@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 
 export const ROLES_CONFIG = [
-  { id: 'boutique',         label: 'Boutique',     icon: <Store        size={22} />, maxPhotos: 2, color: '#10b981' },
+  { id: 'boutique',         label: 'Magasin',     icon: <Store        size={22} />, maxPhotos: 3, color: '#10b981' },
   { id: 'supermarche',      label: 'Supermarché',  icon: <ShoppingCart size={22} />, maxPhotos: 3, color: '#0ea5e9' },
   { id: 'resto',            label: 'Resto',        icon: <Utensils     size={22} />, maxPhotos: 3, color: '#f59e0b' },
   { id: 'fastfood',         label: 'Fast-food',    icon: <Flame        size={22} />, maxPhotos: 3, color: '#f97316' },

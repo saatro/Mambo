@@ -1,7 +1,7 @@
 /* eslint-disable no-unused-vars */
 import React, { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { Star, ShoppingCart, Store, Zap, AlertTriangle, ChevronRight, PhoneCall } from "lucide-react";
+import { ShoppingCart, Store, Zap, AlertTriangle, ChevronRight, PhoneCall, MapPin, Calendar } from "lucide-react";
 import { useCart } from "../Context/CartContext";
 import { auth } from "../firebase";
 import { toast } from "react-toastify";
@@ -30,6 +30,61 @@ const CATEGORY_ORDER = [
   "vehicule",
   "immobilier",
 ];
+
+function getProductLocation(product) {
+  const rawLoc =
+    product?.localisation ||
+    product?.locationLabel ||
+    product?.secteur ||
+    product?.commune ||
+    product?.ville ||
+    product?.quartier ||
+    product?.adresse ||
+    "";
+  return String(rawLoc).trim();
+}
+
+function getProductFormatLabel(product) {
+  if (product?.conditionnement) return String(product.conditionnement).trim();
+  if (product?.format) return String(product.format).trim();
+
+  const val = product?.valeurUnite ? String(product.valeurUnite).trim() : "";
+  const unit = product?.unite ? String(product.unite).trim() : "";
+
+  if (!unit || unit.toLowerCase() === "n/a") return "";
+  if (val) {
+    return `${val} ${unit}`;
+  }
+  return unit;
+}
+
+function getGroupDeliveryDate(product, scheduledDate = "") {
+  return (
+    product?.dateLivraisonGroupee ||
+    product?.groupDeliveryDate ||
+    product?.scheduledDeliveryDate ||
+    scheduledDate ||
+    ""
+  );
+}
+
+function getGroupDeliveryDestination(product) {
+  return (
+    product?.destinationGroupee ||
+    product?.groupDestination ||
+    product?.destination ||
+    ""
+  );
+}
+
+function isReservationOnlyProduct(product) {
+  if (!product) return false;
+  return (
+    product.surReservation === true ||
+    product.reservationOnly === true ||
+    product.sousReservation === true
+  );
+}
 
 function normalizeType(p) {
   const raw = (p?.type || p?.categorie || "").toLowerCase().trim();
@@ -129,6 +184,7 @@ export default function ProductGrid({
   onProductClick,
   onBuyClick,
   groupByCategory = false,
+  scheduledDate = "",
 }) {
   const navigate = useNavigate();
   const { addToCart } = useCart();
@@ -175,6 +231,27 @@ export default function ProductGrid({
     else toast.error("Produit introuvable");
   };
 
+  const buildCartPayload = (product) => {
+    const vid = getVendorId(product);
+    const needsReservation = isReservationOnlyProduct(product);
+    const locationLabel = getProductLocation(product);
+    const groupDate = getGroupDeliveryDate(product, scheduledDate);
+    const groupDest = getGroupDeliveryDestination(product);
+
+    return {
+      ...product,
+      vendorId: vid,
+      vendeurId: vid,
+      requiresScheduledDelivery: needsReservation,
+      isReservationOnly: needsReservation,
+      directOrder: !needsReservation,
+      originLocation: locationLabel || null,
+      scheduledDeliveryDate: groupDate || null,
+      dateLivraisonGroupee: groupDate || null,
+      destinationGroupee: groupDest || null,
+    };
+  };
+
   const handleQuickAdd = (e, product) => {
     e.stopPropagation();
 
@@ -185,13 +262,18 @@ export default function ProductGrid({
     }
 
     if (product.stock !== undefined && Number(product.stock) <= 0) return;
-    const vid = getVendorId(product);
-    addToCart({ ...product, vendorId: vid, vendeurId: vid }, 1);
+    const needsReservation = isReservationOnlyProduct(product);
+    addToCart(buildCartPayload(product), 1);
+
     toast.success(
       <div>
         <strong>{product.nom}</strong>
         <br />
-        <small>Ajouté au panier</small>
+        <small>
+          {needsReservation
+            ? "Ajouté au panier · Disponible sous réservation"
+            : "Ajouté au panier · Commande directe disponible"}
+        </small>
       </div>,
       { icon: <ShoppingCart size={20} />, theme: "dark" }
     );
@@ -207,19 +289,59 @@ export default function ProductGrid({
     }
 
     if (product.stock !== undefined && Number(product.stock) <= 0) return;
-    if (onBuyClick) {
-      onBuyClick(product);
+
+    const needsReservation = isReservationOnlyProduct(product);
+    const locationLabel = getProductLocation(product);
+    const vendorId = getVendorId(product);
+    const groupDate = getGroupDeliveryDate(product, scheduledDate);
+    const groupDest = getGroupDeliveryDestination(product);
+
+    addToCart(buildCartPayload(product), 1);
+
+    if (needsReservation) {
+      navigate("/reservation-memni", {
+        state: {
+          product,
+          vendorId,
+          originLocation: locationLabel || null,
+          isReservationOnly: true,
+          delaiReservation: product.delaiReservation || "",
+          scheduledDeliveryDate: groupDate || null,
+          dateLivraisonGroupee: groupDate || null,
+          destinationGroupee: groupDest || null,
+          dropoffAddress: groupDest || "",
+        },
+      });
       return;
     }
-    const vid = getVendorId(product);
-    addToCart({ ...product, vendorId: vid, vendeurId: vid }, 1);
-    navigate("/cart");
+
+    if (onBuyClick) {
+      onBuyClick(product);
+    }
+
+    navigate("/cart", {
+      state: {
+        directOrder: true,
+        isReservationOnly: false,
+        product,
+        vendorId,
+        originLocation: locationLabel || null,
+        scheduledDeliveryDate: groupDate || null,
+        destinationGroupee: groupDest || null,
+      },
+    });
   };
 
   const renderCard = (product) => {
     const pType = normalizeType(product);
-    // Détection des catégories sans panier (Immobilier, Véhicules, Particulier)
-    const isDirectContactType = ["immobilier", "vehicule", "deal_particulier", "particulier"].includes(pType);
+    const needsReservation = isReservationOnlyProduct(product);
+    const isDirectContactType =
+      ["immobilier", "vehicule"].includes(pType) ||
+      (["deal_particulier", "particulier"].includes(pType) && needsReservation);
+    const locationLabel = getProductLocation(product);
+    const formatLabel = getProductFormatLabel(product);
+    const groupDate = getGroupDeliveryDate(product, scheduledDate);
+    const groupDest = getGroupDeliveryDestination(product);
 
     const isOutOfStock =
       product.stock !== undefined && Number(product.stock) <= 0;
@@ -252,6 +374,26 @@ export default function ProductGrid({
       >
         <div className="product-image-wrapper">
           {isPromo && <span className="promo-badge">-{discountPercent}%</span>}
+          {needsReservation && (
+            <span
+              className="reservation-only-badge"
+              style={{
+                position: "absolute",
+                top: 8,
+                left: 8,
+                zIndex: 2,
+                background: "#fef3c7",
+                color: "#92400e",
+                border: "1px solid #f59e0b",
+                borderRadius: 6,
+                padding: "2px 5px",
+                fontSize: 9,
+                fontWeight: 600,
+              }}
+            >
+              Sur réservation
+            </span>
+          )}
           {isOutOfStock && !isDirectContactType && (
             <div className="stock-overlay">
               <AlertTriangle size={20} />
@@ -277,7 +419,80 @@ export default function ProductGrid({
               <span>{boutique}</span>
             </div>
           )}
+          {locationLabel && (
+            <div
+              className="product-location-line"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 4,
+                fontSize: 10,
+                fontWeight: 600,
+                color: "#64748b",
+                marginBottom: 4,
+              }}
+            >
+              <MapPin size={10} />
+              <span>{locationLabel}</span>
+            </div>
+          )}
           <h3 className="product-title">{product.nom || "Article sans nom"}</h3>
+
+          {formatLabel && !isDirectContactType && (
+            <div
+              style={{
+                fontSize: 10,
+                fontWeight: 600,
+                color: "#475569",
+                background: "#f1f5f9",
+                padding: "2px 6px",
+                borderRadius: 6,
+                display: "inline-block",
+                marginBottom: 6,
+              }}
+            >
+              {formatLabel}
+            </div>
+          )}
+
+          {(needsReservation || groupDate || groupDest) && (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 2,
+                fontSize: 10,
+                color: "#0369a1",
+                background: "#f0f9ff",
+                border: "1px solid #bae6fd",
+                padding: "4px 6px",
+                borderRadius: 6,
+                marginBottom: 6,
+              }}
+            >
+              {needsReservation && (
+                <div style={{ display: "flex", alignItems: "center", gap: 4, fontWeight: 700 }}>
+                  <Calendar size={11} />
+                  <span>
+                    {product.delaiReservation || "Réservation / date requise"}
+                  </span>
+                </div>
+              )}
+              {groupDate && (
+                <div style={{ display: "flex", alignItems: "center", gap: 4, fontWeight: needsReservation ? 500 : 700 }}>
+                  <Calendar size={11} />
+                  <span>Livraison groupée : {groupDate}</span>
+                </div>
+              )}
+              {groupDest && (
+                <div style={{ display: "flex", alignItems: "center", gap: 4, color: "#0c4a6e" }}>
+                  <MapPin size={10} />
+                  <span>Destination groupée : {groupDest}</span>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="product-meta-row">
             {product.totalVentes > 0 && !isDirectContactType && (
               <span className="sales-count">{product.totalVentes} vendus</span>
@@ -289,14 +504,6 @@ export default function ProductGrid({
                 {Number(currentPrice || 0).toLocaleString()}
                 <small> F</small>
               </span>
-              {product.unite &&
-                String(product.unite).trim() &&
-                String(product.unite).toLowerCase() !== "n/a" &&
-                !isDirectContactType && (
-                  <span style={{ fontSize: 10, color: "#94a3b8", fontWeight: 600 }}>
-                    / {product.unite}
-                  </span>
-                )}
             </div>
             {isPromo && (
               <div className="old-price">
@@ -305,7 +512,6 @@ export default function ProductGrid({
             )}
           </div>
 
-          {/* Actions adaptées : Redirection vers la fiche détaillée pour paiement 500F vs Panier/Achat classique */}
           {isDirectContactType ? (
             <div className="card-actions" style={{ gridTemplateColumns: "1fr" }}>
               <button
@@ -328,6 +534,7 @@ export default function ProductGrid({
                 className="btn-cart"
                 onClick={(e) => handleQuickAdd(e, product)}
                 disabled={isOutOfStock}
+                title="Ajouter au panier"
               >
                 <ShoppingCart size={16} />
               </button>
@@ -338,7 +545,7 @@ export default function ProductGrid({
                 disabled={isOutOfStock}
               >
                 <Zap size={14} />
-                <span>Acheter</span>
+                <span>{needsReservation ? "Réserver" : "Commander"}</span>
               </button>
             </div>
           )}

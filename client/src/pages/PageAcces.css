@@ -22,7 +22,7 @@
 /* --- HEADER PRINCIPAL --- */
 .mambo-header-badge {
   position: absolute;
-  top: 13px;
+  top: 34px;
   left: 0;
   width: 100%;
   display: flex;
@@ -117,7 +117,7 @@
   top: 0;
   right: -215px;
   width: 210px;
-  height: 100%;
+  height: 89%;
   background: #fffffe;
   z-index: 2001;
   transition: right 0.4s cubic-bezier(0.165, 0.84, 0.44, 1);
@@ -129,6 +129,7 @@
 .side-nav.open {
   right: 2px;
   top: 5%;
+  bottom: 34%;
   left: 5px;
    width: 165px; /* Largeur augmentée pour le confort */
   background: rgba(235, 234, 234, 0.926);

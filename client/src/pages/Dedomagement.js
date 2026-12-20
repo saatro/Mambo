@@ -10,6 +10,7 @@ import {
   ArrowLeft,
   CheckCircle2,
   Copy,
+  CreditCard,
   ExternalLink,
   Loader2,
   MessageCircle,
@@ -19,6 +20,10 @@ import {
 import { toast, ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { auth, db } from "../firebase";
+
+const API_BASE_URL = (
+  process.env.REACT_APP_API_URL || "https://mambo-livraison-service-web.onrender.com"
+).replace(/\/+$/, "");
 
 const WAVE_APP_LINK = "https://pay.wave.com/";
 /** Numéro assistance WhatsApp (OCR côté server) — aligné ASSISTANCE_PHONE */
@@ -35,10 +40,29 @@ function toLocalCiPhone(raw) {
   return digits;
 }
 
+function extractCheckoutUrl(payload) {
+  if (!payload || typeof payload !== "object") return null;
+  const candidates = [
+    payload.checkout_url,
+    payload.checkoutUrl,
+    payload.payment_url,
+    payload.paymentUrl,
+    payload.authorization_url,
+    payload.url,
+    payload.data?.checkout_url,
+    payload.data?.checkoutUrl,
+    payload.data?.payment_url,
+    payload.data?.paymentUrl,
+    payload.data?.authorization_url,
+    payload.data?.url,
+  ];
+  const found = candidates.find((u) => typeof u === "string" && /^https?:\/\//i.test(u.trim()));
+  return found ? found.trim() : null;
+}
+
 /**
  * Dédommagement = 1/3 du prix de la course.
- * Le client paie via Wave, partage le reçu à l'assistance WhatsApp.
- * Le serveur (OCR) valide → compensationPaid = true → bouton Annuler actif.
+ * Le client peut payer via SasPay (validation webhook) ou via Wave + reçu assistance (OCR).
  */
 export default function Dedomagement() {
   const navigate = useNavigate();
@@ -49,8 +73,8 @@ export default function Dedomagement() {
   const [course, setCourse] = useState(null);
   const [loading, setLoading] = useState(!!courseId);
   const [isCancelling, setIsCancelling] = useState(false);
+  const [isPayingSasPay, setIsPayingSasPay] = useState(false);
 
-  // Écoute temps réel : OCR serveur pose compensationPaid
   useEffect(() => {
     if (!courseId) {
       setLoading(false);
@@ -67,7 +91,6 @@ export default function Dedomagement() {
         setCourse(data);
         setLoading(false);
 
-        // Marque la demande de dédommagement pour le serveur OCR
         if (!data.compensationRequested) {
           try {
             const price =
@@ -107,14 +130,14 @@ export default function Dedomagement() {
   }, [course, state.price]);
 
   const compensation = useMemo(
-    () =>
-      Number(course?.compensationExpectedAmount) || Math.ceil(price / 3),
+    () => Number(course?.compensationExpectedAmount) || Math.ceil(price / 3),
     [course, price]
   );
 
   const receiptValidated = !!(
     course?.compensationPaid ||
-    course?.compensationValidated
+    course?.compensationValidated ||
+    course?.compensationPaymentStatus === "payment_validated"
   );
 
   const driverPhone = useMemo(() => {
@@ -156,6 +179,63 @@ export default function Dedomagement() {
     }
   }, [driverPhone]);
 
+  const handlePayWithSasPay = useCallback(async () => {
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      toast.error("Veuillez vous reconnecter pour payer.");
+      return;
+    }
+    if (!compensation || compensation <= 0) {
+      toast.error("Montant de dédommagement invalide.");
+      return;
+    }
+
+    setIsPayingSasPay(true);
+    try {
+      const idToken = await currentUser.getIdToken();
+      const res = await fetch(`${API_BASE_URL}/api/payments/saspay/init`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          courseId,
+          orderId: course?.orderId || course?.linkedOrderId || null,
+          amount: compensation,
+          phone: driverPhone || currentUser.phoneNumber || undefined,
+          customerName: currentUser.displayName || "Client Mambo",
+          purpose: "compensation",
+        }),
+      });
+
+      const payload = await res.json();
+      if (!res.ok || payload?.success === false) {
+        throw new Error(
+          typeof payload?.error === "string"
+            ? payload.error
+            : "Impossible d'initialiser le paiement SasPay."
+        );
+      }
+
+      const checkoutUrl = extractCheckoutUrl(payload);
+      if (checkoutUrl) {
+        window.open(checkoutUrl, "_blank", "noopener,noreferrer");
+      }
+
+      toast.info(
+        checkoutUrl
+          ? "Page SasPay ouverte. Finalisez le paiement pour débloquer l'annulation."
+          : "Paiement SasPay initié. En attente de confirmation."
+      );
+    } catch (e) {
+      console.error(e);
+      toast.error(e.message || "Erreur lors du paiement SasPay.");
+    } finally {
+      setIsPayingSasPay(false);
+    }
+  }, [compensation, courseId, course, driverPhone]);
+
   const handleOpenWave = useCallback(async () => {
     if (isMerchantLink) {
       window.open(driverWaveMerchant, "_blank", "noopener,noreferrer");
@@ -189,8 +269,7 @@ export default function Dedomagement() {
         cancelledAt: serverTimestamp(),
         cancelReason: "client_after_compensation",
         compensationPaid: true,
-        compensationAmount:
-          Number(course?.compensationAmount) || compensation,
+        compensationAmount: Number(course?.compensationAmount) || compensation,
         cancelledByUid: uid || null,
       });
       toast.success("Course annulée après dédommagement");
@@ -230,9 +309,8 @@ export default function Dedomagement() {
           <ShieldAlert size={22} color="#ea580c" />
           <p style={S.alertText}>
             Un livreur a déjà accepté la course. Pour annuler, versez{" "}
-            <strong>1/3 du prix</strong> au livreur via Wave, puis{" "}
-            <strong>partagez le reçu Wave</strong> au numéro d&apos;assistance.
-            L&apos;OCR validera automatiquement.
+            <strong>1/3 du prix</strong> via <strong>SasPay</strong> ou{" "}
+            <strong>Wave</strong> (avec partage du reçu à l&apos;assistance).
           </p>
         </div>
 
@@ -244,8 +322,29 @@ export default function Dedomagement() {
           </span>
         </div>
 
-        {/* Étape 1 — Payer le livreur */}
-        <p style={S.stepLabel}>1. Payer le livreur sur Wave</p>
+        {/* Option SasPay */}
+        <p style={S.stepLabel}>Option 1 — Payer directement via SasPay</p>
+        <button
+          type="button"
+          onClick={handlePayWithSasPay}
+          disabled={isPayingSasPay || receiptValidated}
+          style={S.saspayBtn}
+        >
+          {isPayingSasPay ? (
+            <Loader2 className="animate-spin" size={18} />
+          ) : (
+            <CreditCard size={18} />
+          )}
+          <span>
+            {isPayingSasPay
+              ? "Initialisation SasPay…"
+              : `Payer ${compensation.toLocaleString()} F avec SasPay`}
+          </span>
+          <ExternalLink size={16} />
+        </button>
+
+        {/* Option Wave */}
+        <p style={S.stepLabel}>Option 2 — Payer sur Wave &amp; partager le reçu</p>
         <button type="button" onClick={handleOpenWave} style={S.waveBtn}>
           <Wallet size={18} />
           <span>
@@ -262,13 +361,11 @@ export default function Dedomagement() {
           </button>
         )}
 
-        {/* Étape 2 — Partager le reçu à l'assistance (pas de scan in-app) */}
-        <p style={S.stepLabel}>2. Partager le reçu depuis Wave</p>
         <div style={S.waBox}>
           <p style={S.waText}>
-            Dans Wave → menu du reçu → <strong>Partager</strong> vers le contact
-            assistance <strong>{ASSISTANCE_DISPLAY}</strong>.
-            Notre système OCR lit le reçu et valide le dédommagement.
+            Si vous payez sur Wave, partagez le reçu complet vers l&apos;assistance{" "}
+            <strong>{ASSISTANCE_DISPLAY}</strong>. Notre système OCR validera le
+            dédommagement.
           </p>
           <button type="button" onClick={handleOpenAssistantWhatsApp} style={S.waBtn}>
             <MessageCircle size={18} />
@@ -276,7 +373,7 @@ export default function Dedomagement() {
           </button>
         </div>
 
-        {/* Statut OCR */}
+        {/* Statut validation */}
         <div
           style={{
             ...S.statusBox,
@@ -288,14 +385,14 @@ export default function Dedomagement() {
             <>
               <CheckCircle2 size={20} color="#16a34a" />
               <span style={{ color: "#15803d", fontWeight: 800, fontSize: 13 }}>
-                Reçu validé par OCR — vous pouvez annuler
+                Dédommagement confirmé — vous pouvez annuler
               </span>
             </>
           ) : (
             <>
               <Loader2 className="animate-spin" size={18} color="#6366f1" />
               <span style={{ color: "#64748b", fontWeight: 700, fontSize: 12 }}>
-                En attente du reçu Wave sur le numéro d&apos;assistance…
+                En attente de confirmation SasPay ou du reçu Wave…
               </span>
             </>
           )}
@@ -320,7 +417,7 @@ export default function Dedomagement() {
               Annuler la course
             </>
           ) : (
-            "Annuler (reçu OCR requis)"
+            "Annuler (paiement requis)"
           )}
         </button>
       </div>
@@ -420,6 +517,22 @@ const S = {
     textTransform: "uppercase",
     letterSpacing: "0.4px",
     color: "#64748b",
+  },
+  saspayBtn: {
+    width: "100%",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    padding: "14px 16px",
+    border: "none",
+    borderRadius: 14,
+    background: "#4f46e5",
+    color: "#fff",
+    fontWeight: 900,
+    fontSize: 13,
+    cursor: "pointer",
+    marginBottom: 16,
   },
   waveBtn: {
     width: "100%",

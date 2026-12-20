@@ -1,16 +1,19 @@
+// ==========================================
+// 1. IMPORTS ET CONFIGURATION (Partie 1/2)
+// ==========================================
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { auth, db } from '../firebase';
 import {
-  doc, getDoc, collection, query, where,
-  onSnapshot, serverTimestamp, writeBatch, increment, addDoc, updateDoc
+  doc, collection, query, where,
+  onSnapshot, serverTimestamp, writeBatch, increment, addDoc
 } from 'firebase/firestore';
 import { uploadToCloudinary } from '../utils/cloudinary';
 import { signOut } from 'firebase/auth';
 import {
   Package, Plus, ShoppingBag, LogOut, Loader2, X,
-  ChevronRight, User, Search, Coins, MessageSquare, ExternalLink, ShieldAlert,
-  CreditCard
+  ChevronRight, User, Search, Coins, MessageSquare, ExternalLink,
+  CreditCard, Clock, CheckCircle2, Truck, Calendar
 } from 'lucide-react';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -21,23 +24,97 @@ import CategorieDynamique, {
 } from '../components/CategorieDynamique';
 import VendeurCommandeDetail from '../components/VendeurCommandeDetail';
 import VendeurHeader from '../components/VendeurHeader';
+import PhoneVerifyGate from '../components/PhoneVerifyGate';
 import './VendeurDashboard.css';
 
-// ── Fonction utilitaire pour masquer un numéro de téléphone ──────────
+// ── 🧪 LECTURE DES NUMÉROS DE TEST DEPUIS LE .ENV ────────────────────────
+const getEnvTestBypassNumbers = () => {
+  const envNumbers = process.env.REACT_APP_TEST_BYPASS_NUMBERS || process.env.TEST_BYPASS_NUMBERS || "";
+  if (!envNumbers) {
+    return [
+      "0713265370", "0701020304", "0702179075", "0702030405",
+      "0778073456", "0703040506", "0708340834", "0704050607",
+      "0564028263", "0705060708", "0709080706", "0706070809"
+    ];
+  }
+  return envNumbers.split(',').map(n => n.trim()).filter(Boolean);
+};
+
+const toLocalCiPhone = (raw) => {
+  if (!raw) return "";
+  let d = String(raw).replace(/\D/g, "");
+  if (d.startsWith("225") && d.length >= 12) d = d.slice(3);
+  if (d.length === 10 && d.startsWith("0")) return d;
+  if (d.length === 9) return "0" + d;
+  return d;
+};
+
+const isTestBypassPhone = (rawPhone) => {
+  const local = toLocalCiPhone(rawPhone);
+  const bypassList = getEnvTestBypassNumbers();
+  return bypassList.includes(local);
+};
+
+// ── 🔒 Fonctions utilitaires pour masquer (hasher) nom et numéro ──────────
 const hashPhoneNumber = (phone) => {
   if (!phone) return 'Non renseigné';
-  const str = String(phone).trim();
-  if (str.length <= 4) return '****';
-  return str.substring(0, 2) + '****' + str.substring(str.length - 2);
+  const digits = String(phone).replace(/\D/g, '');
+  if (!digits) return 'Non renseigné';
+  const local = digits.startsWith('225') && digits.length >= 12 ? digits.slice(3) : digits;
+  if (local.length <= 4) return '••••';
+  return `${local.slice(0, 2)} •••• ${local.slice(-2)}`;
+};
+
+const hashPersonName = (fullName) => {
+  if (!fullName) return 'Client Mambo';
+  const clean = String(fullName).trim().replace(/\s+/g, ' ');
+  if (!clean) return 'Client Mambo';
+  const parts = clean.split(' ');
+  return parts
+    .map((part, idx) => {
+      if (part.length <= 1) return part.toUpperCase();
+      if (idx === 0) {
+        return part.slice(0, 2).toUpperCase() + '•'.repeat(Math.max(2, part.length - 2));
+      }
+      return part.charAt(0).toUpperCase() + '•'.repeat(Math.max(2, part.length - 1));
+    })
+    .join(' ');
+};
+
+// ── Traduction propre des statuts de commande ──────────────────────────────────
+const formatOrderStatus = (rawStatus) => {
+  const s = String(rawStatus || '').toLowerCase();
+  const map = {
+    en_attente_paiement: { label: 'Attente paiement', variant: 'warning' },
+    pending: { label: 'En attente', variant: 'warning' },
+    attente: { label: 'En attente', variant: 'warning' },
+    paye: { label: 'Payée', variant: 'info' },
+    paye_ia_valide: { label: 'Paiement validé', variant: 'info' },
+    attente_livreur: { label: 'Recherche livreur', variant: 'warning' },
+    en_attente_livreur: { label: 'Recherche livreur', variant: 'warning' },
+    en_attente_coursier: { label: 'Recherche coursier', variant: 'warning' },
+    en_attente_commission: { label: 'Attente commission', variant: 'warning' },
+    preparation: { label: 'En préparation', variant: 'info' },
+    en_preparation: { label: 'En préparation', variant: 'info' },
+    ready_for_pickup: { label: 'Prête au retrait', variant: 'info' },
+    accepted: { label: 'Livreur assigné', variant: 'info' },
+    in_transit: { label: 'En cours de livraison', variant: 'info' },
+    arrived_at_client: { label: 'Livreur arrivé', variant: 'info' },
+    delivered: { label: 'Livrée', variant: 'success' },
+    completed: { label: 'Terminée', variant: 'success' },
+    livre: { label: 'Livrée', variant: 'success' },
+    cancelled: { label: 'Annulée', variant: 'danger' },
+    annule: { label: 'Annulée', variant: 'danger' },
+  };
+  return map[s] || { label: s.replace(/_/g, ' ') || 'En cours', variant: 'info' };
 };
 
 // ── Constantes ─────────────────────────────────────────────────────────────────
 const DEFAULT_LOGO    = 'https://ui-avatars.com/api/?name=Boutique&background=6d28d9&color=fff';
 const DEFAULT_PRODUCT = 'https://placehold.jp/24/6d28d9/ffffff/200x200.png?text=Aperçu';
-const ADMIN_PHONE     = '0778073456';
+const ADMIN_PHONE     = process.env.REACT_APP_ADMIN_PHONE;
 const WAVE_LINK       = 'https://pay.wave.com/m/M_ci_fAQd8MgriWne/c/ci/';
 
-// ── Styles CSS-in-JS pour la navigation mobile & Modal ─────────────────────────
 const styles = {
   bottomNav: {
     position: 'fixed',
@@ -46,12 +123,12 @@ const styles = {
     right: 0,
     height: '64px',
     backgroundColor: '#ffffff',
-    borderTop: '1px solid #f1f5f9',
+    borderTop: '1px solid #e2e8f0',
     display: 'flex',
     justifyContent: 'space-around',
     alignItems: 'center',
     paddingBottom: 'env(safe-area-inset-bottom)',
-    boxShadow: '0 -4px 20px rgba(0, 0, 0, 0.05)',
+    boxShadow: '0 -4px 20px rgba(15, 23, 42, 0.05)',
     zIndex: 999,
   },
   navButton: {
@@ -77,179 +154,37 @@ const styles = {
     fontWeight: '700',
     letterSpacing: '0.02em',
   },
-  overlay: {
-    position: 'fixed',
-    top: 0,
-    left: 0,
-    width: '100vw',
-    height: '100vh',
-    background: 'rgba(15, 23, 42, 0.85)',
-    display: 'flex',
-    justifyContent: 'center',
-    alignItems: 'center',
-    zIndex: 9999,
-    padding: '20px',
-    backdropFilter: 'blur(5px)',
-  },
-  modal: {
-    background: '#ffffff',
-    width: '100%',
-    maxWidth: '420px',
-    borderRadius: '24px',
-    padding: '30px',
-    textAlign: 'center',
-    boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
-    position: 'relative',
-  },
-  iconBox: {
-    background: '#f0fdf4',
-    width: '70px',
-    height: '70px',
-    borderRadius: '20px',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    margin: '0 auto 20px',
-  },
-  title: {
-    fontSize: '20px',
-    fontWeight: '900',
-    color: '#1e293b',
-    marginBottom: '10px',
-  },
-  text: {
-    fontSize: '13px',
-    color: '#64748b',
-    lineHeight: '1.5',
-    marginBottom: '25px',
-  },
-  btn: {
-    width: '100%',
-    padding: '16px',
-    color: '#ffffff',
-    border: 'none',
-    borderRadius: '14px',
-    fontSize: '14px',
-    fontWeight: '800',
-    cursor: 'pointer',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: '10px',
-    transition: 'background 0.3s',
-  },
 };
 
-// ── Modal d'assistance (AFFICHAGE UNIQUE & PERSISTANT) ───────────────
-function AssistantModal({ user }) {
-  const [showModal, setShowModal] = useState(false);
-
-  useEffect(() => {
-    if (!user?.id) return;
-
-    const storageKey = `vendeur_assistant_validated_${user.id}`;
-    const assistantDoneLocal = localStorage.getItem(storageKey) === 'true';
-
-    // Ne s'affiche plus si déjà validé en local OU en base de données[cite: 6]
-    if (assistantDoneLocal || user.contactSaved === true) {
-      setShowModal(false);
-    } else {
-      setShowModal(true);
-    }
-  }, [user]);
-
-  const markAsDoneAndClose = async () => {
-    if (!user?.id) return;
-
-    const storageKey = `vendeur_assistant_validated_${user.id}`;
-    localStorage.setItem(storageKey, 'true');
-    setShowModal(false);
-
-    try {
-      await updateDoc(doc(db, 'users', user.id), {
-        contactSaved: true,
-        updatedAt: serverTimestamp()
-      });
-    } catch (err) {
-      console.warn("Erreur mise à jour Firestore contactSaved:", err);
-    }
-  };
-
-  const handleOpenWhatsApp = () => {
-    markAsDoneAndClose();
-    const text = encodeURIComponent("Bonjour Mambo, je valide mon inscription vendeur et mon canal de notification.");
-    window.open(`https://wa.me/225${ADMIN_PHONE}?text=${text}`, '_blank');
-  };
-
-  if (!showModal) return null;
-
-  return (
-    <div style={styles.overlay}>
-      <div style={styles.modal}>
-        <button 
-          type="button" 
-          onClick={markAsDoneAndClose}
-          style={{ 
-            position: 'absolute', 
-            top: 15, 
-            right: 15, 
-            background: 'none', 
-            border: 'none', 
-            cursor: 'pointer', 
-            color: '#64748b' 
-          }}
-        >
-          <X size={22} />
-        </button>
-
-        <div style={styles.iconBox}>
-          <ShieldAlert size={40} color="#10b981" />
-        </div>
-        <h2 style={styles.title}>Dernière étape requise !</h2>
-        <p style={styles.text}>
-          Pour activer instantanément vos notifications de commandes, vos alertes de paiement Wave et lier votre canal WhatsApp sécurisé, envoyez ce premier message.
-        </p>
-        
-        <button 
-          type="button"
-          onClick={handleOpenWhatsApp} 
-          style={{ ...styles.btn, background: '#25d366' }}
-        >
-          <MessageSquare size={20} /> ENVOYER LE PREMIER MESSAGE
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// ── Composant Champ Formulaire ────────────────────────────────────────────────
 const FormField = ({ label, children }) => (
   <div style={{ marginBottom: 14 }}>
     <label style={{ display:'block', fontSize:10, fontWeight:700, color:'#64748b', marginBottom:6, textTransform:'uppercase', letterSpacing:'0.03em' }}>{label}</label>
     {React.cloneElement(children, {
       className: `m-input ${children.props.className || ''}`,
-      style: { 
-        width: '100%', 
-        padding: '12px', 
-        borderRadius: 12, 
-        border: '1px solid #e2e8f0', 
-        background: '#f8fafc', 
-        color: '#0f172a', 
-        fontSize: '14px', 
+      style: {
+        width: '100%',
+        padding: '12px',
+        borderRadius: 12,
+        border: '1px solid #e2e8f0',
+        background: '#f8fafc',
+        color: '#0f172a',
+        fontSize: '14px',
         fontWeight: '500',
         outline: 'none',
         transition: 'all 0.2s ease',
-        ...children.props.style 
+        ...children.props.style
       },
     })}
   </div>
 );
 
-// ── Dashboard Principal ──────────────────────────────────────────────────────
 export default function VendeurDashboard() {
   return <VendeurDashboardContent />;
 }
 
+// ==========================================
+// 2. COMPOSANTS ET VUES DU DASHBOARD (Partie 2/2)
+// ==========================================
 function VendeurDashboardContent() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('stock');
@@ -266,84 +201,85 @@ function VendeurDashboardContent() {
   const [selectedOrderId, setSelectedOrderId] = useState(null);
 
   useEffect(() => {
+    let unsubU = () => {};
     let unsubP = () => {};
     let unsubO = () => {};
     let unsubC = () => {};
 
-    const unsubAuth = auth.onAuthStateChanged(async (user) => {
-      if (!user) { 
-        navigate('/vendeur-login'); 
-        return; 
+    const unsubAuth = auth.onAuthStateChanged((user) => {
+      if (!user) {
+        navigate('/vendeur-login');
+        return;
       }
       const vId = user.uid;
 
-      try {
-        const uSnap = await getDoc(doc(db, 'users', vId));
-        const uData = uSnap.data();
+      unsubU = onSnapshot(doc(db, 'users', vId), (uSnap) => {
+        if (uSnap.exists()) {
+          const uData = uSnap.data();
+          setUserProfile({
+            id: vId,
+            ...uData,
+            nomBoutique:  uData?.nomBoutique || uData?.enseigne || uData?.nomComplet,
+            logo:         uData?.photoURL    || uData?.logo    || DEFAULT_LOGO,
+            telephone:    uData?.telephone   || '',
+            jetons:       uData?.jetons      || 0,
+            categorie:    uData?.categorie   || 'boutique',
+          });
+        }
+      }, (error) => {
+        console.error("Erreur écoute profil vendeur :", error);
+      });
 
-        setUserProfile({
-          id: vId,
-          ...uData,
-          nomBoutique:  uData?.nomBoutique || uData?.enseigne || uData?.nomComplet,
-          logo:         uData?.photoURL    || uData?.logo    || DEFAULT_LOGO,
-          telephone:    uData?.telephone   || '',
-          jetons:       uData?.jetons      || 0, 
-          categorie:    uData?.categorie   || 'boutique',
-        });
+      unsubP = onSnapshot(
+        query(collection(db, 'products'), where('vendorId', '==', vId)),
+        snap => {
+          const prods = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+          setProducts(prods);
+          setStats(s => ({ ...s, totalProduits: prods.length }));
+          setLoading(false);
+        }
+      );
 
-        unsubP = onSnapshot(
-          query(collection(db, 'products'), where('vendorId', '==', vId)),
-          snap => {
-            const prods = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-            setProducts(prods);
-            setStats(s => ({ ...s, totalProduits: prods.length }));
-            setLoading(false);
-          }
-        );
-
-        unsubO = onSnapshot(
-          query(collection(db, 'orders'), where('vendorId', '==', vId)),
-          async (snap) => {
-            const actives = [];
-            for (const d of snap.docs) {
-              const order = { id: d.id, ...d.data() };
-              if (['delivered', 'completed', 'livre'].includes((order.status || '').toLowerCase())) {
-                try {
-                  const batch = writeBatch(db);
-                  batch.set(doc(db, 'orders_completed', order.id), { ...order, status: 'completed', archivedAt: serverTimestamp() });
-                  batch.delete(doc(db, 'orders', order.id));
-                  await batch.commit();
-                } catch (e) {
-                  console.warn("Échec archivage :", e);
-                }
-              } else {
-                actives.push(order);
+      unsubO = onSnapshot(
+        query(collection(db, 'orders'), where('vendorId', '==', vId)),
+        async (snap) => {
+          const actives = [];
+          for (const d of snap.docs) {
+            const order = { id: d.id, ...d.data() };
+            if (['delivered', 'completed', 'livre'].includes((order.status || '').toLowerCase())) {
+              try {
+                const batch = writeBatch(db);
+                batch.set(doc(db, 'orders_completed', order.id), { ...order, status: 'completed', archivedAt: serverTimestamp() });
+                batch.delete(doc(db, 'orders', order.id));
+                await batch.commit();
+              } catch (e) {
+                console.warn("Échec archivage :", e);
               }
+            } else {
+              actives.push(order);
             }
-            setOrders(actives.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0)));
           }
-        );
+          setOrders(actives.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0)));
+        }
+      );
 
-        unsubC = onSnapshot(
-          query(collection(db, 'orders_completed'), where('vendorId', '==', vId)),
-          snap => {
-            const done = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-            setCompletedOrders(done);
-            setStats(s => ({
-              ...s,
-              totalVentes:     done.length,
-              chiffreAffaires: done.reduce((a, o) => a + Number(o.amount || o.total || 0), 0),
-            }));
-          }
-        );
-
-      } catch (error) {
-        console.error("Erreur profil vendeur :", error);
-      }
+      unsubC = onSnapshot(
+        query(collection(db, 'orders_completed'), where('vendorId', '==', vId)),
+        snap => {
+          const done = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+          setCompletedOrders(done);
+          setStats(s => ({
+            ...s,
+            totalVentes:     done.length,
+            chiffreAffaires: done.reduce((a, o) => a + Number(o.amount || o.total || 0), 0),
+          }));
+        }
+      );
     });
 
     return () => {
       unsubAuth();
+      unsubU();
       unsubP();
       unsubO();
       unsubC();
@@ -351,7 +287,7 @@ function VendeurDashboardContent() {
   }, [navigate]);
 
   const pendingCount = useMemo(() =>
-    orders.filter(o => 
+    orders.filter(o =>
       [
         'paye',
         'paye_ia_valide',
@@ -367,17 +303,20 @@ function VendeurDashboardContent() {
 
   if (loading) return <div className="m-loader"><Loader2 className="animate-spin" size={42} color="#6d28d9"/></div>;
 
+  const userPhone = userProfile?.telephone || userProfile?.phone || userProfile?.telephoneE164;
+  const isBypassedUser = isTestBypassPhone(userPhone);
+
   return (
     <div className="m-dashboard">
       <ToastContainer theme="dark" position="top-center" autoClose={3000}/>
-      
-      <AssistantModal user={userProfile} />
 
-      <VendeurHeader 
-        user={userProfile} 
-        pendingCount={pendingCount} 
-        onProfileClick={() => setActiveTab('profil')} 
-        onBellClick={() => setActiveTab('ventes')} 
+      {!isBypassedUser && <PhoneVerifyGate userData={userProfile} />}
+
+      <VendeurHeader
+        user={userProfile}
+        pendingCount={pendingCount}
+        onProfileClick={() => setActiveTab('profil')}
+        onBellClick={() => setActiveTab('ventes')}
         onOpenRecharge={() => setShowRechargeModal(true)}
       />
 
@@ -390,19 +329,19 @@ function VendeurDashboardContent() {
               <div className="fade-in">
                 <div className="m-search-container" style={{ padding:'16px', display: 'flex', gap: '10px', alignItems: 'center' }}>
                   <div className="m-search-bar" style={{ flex: 1 }}>
-                    <Search size={18}/>
+                    <Search size={18} color="#94a3b8"/>
                     <input placeholder="Article / Bien / Véhicule…" onChange={e => setSearchTerm(e.target.value)}/>
                   </div>
-                  <button 
-                    className="m-add-fab" 
-                    onClick={() => { 
+                  <button
+                    className="m-add-fab"
+                    onClick={() => {
                       if (products.length >= 5 && (userProfile?.jetons || 0) < 100) {
                         toast.error("Limite de 5 articles gratuits atteinte. Rechargez votre compte jetons (100 F requis).");
                         setShowRechargeModal(true);
                         return;
                       }
-                      setEditingProduct(null); 
-                      setShowModal(true); 
+                      setEditingProduct(null);
+                      setShowModal(true);
                     }}
                   >
                     <Plus size={24}/>
@@ -410,46 +349,86 @@ function VendeurDashboardContent() {
                 </div>
 
                 <div className="m-product-grid">
-                  {products.filter(p => p.nom?.toLowerCase().includes(searchTerm.toLowerCase())).map(p => (
-                    <div key={p.id} className="m-product-card" onClick={() => { setEditingProduct(p); setShowModal(true); }}>
-                      <div className="m-card-img-wrapper" style={{ position: 'relative' }}>
-                        <img src={p.images?.[0] || p.image || DEFAULT_PRODUCT} alt={p.nom} onError={(e) => { e.target.src = DEFAULT_PRODUCT; }} />
-                        {p.type === 'immobilier' ? (
-                          <span style={{ position: 'absolute', bottom: 6, right: 6, background: 'rgba(15, 23, 42, 0.75)', color: '#fff', fontSize: '9px', fontWeight: '800', padding: '2px 6px', borderRadius: '6px' }}>
-                            {p.pieces ? `${p.pieces} p.` : ''} {p.superficie ? `/ ${p.superficie}` : ''}
-                          </span>
-                        ) : p.type === 'vehicule' ? (
-                          <span style={{ position: 'absolute', bottom: 6, right: 6, background: 'rgba(15, 23, 42, 0.75)', color: '#fff', fontSize: '9px', fontWeight: '800', padding: '2px 6px', borderRadius: '6px' }}>
-                            {p.annee || ''} {p.kilometrage ? `• ${p.kilometrage}` : ''}
-                          </span>
-                        ) : (p.valeurUnite || p.unite) && (
-                          <span style={{ position: 'absolute', bottom: 6, right: 6, background: 'rgba(15, 23, 42, 0.75)', color: '#fff', fontSize: '9px', fontWeight: '800', padding: '2px 6px', borderRadius: '6px' }}>
-                            {p.valeurUnite ? `${p.valeurUnite} ` : ''}/{p.unite || 'pièce'}
-                          </span>
-                        )}
-                      </div>
-                      <div className="m-p-info">
-                        <h4>{p.nom}</h4>
-                        <div className="m-p-footer">
-                          <div>
-                            <strong style={{ fontSize: '13px', color: '#6d28d9' }}>{Number(p.prix || 0).toLocaleString()} F</strong>
-                            <span style={{ fontSize: '10px', color: '#64748b', display: 'block' }}>
-                              {p.type === 'immobilier' ? (p.categorie || 'Immobilier') : p.type === 'vehicule' ? (p.marque || 'Véhicule') : (p.valeurUnite ? `${p.valeurUnite} / ${p.unite || 'pièce'}` : (p.unite || 'pièce'))}
+                  {products.filter(p => p.nom?.toLowerCase().includes(searchTerm.toLowerCase())).map(p => {
+                    const isResOnly = Boolean(p.surReservation || p.reservationOnly);
+                    const groupDate = p.dateLivraisonGroupee || p.groupDeliveryDate || "";
+                    const groupDest = p.destinationGroupee || p.groupDestination || "";
+
+                    return (
+                      <div key={p.id} className="m-product-card" onClick={() => { setEditingProduct(p); setShowModal(true); }}>
+                        <div className="m-card-img-wrapper" style={{ position: 'relative' }}>
+                          <img src={p.images?.[0] || p.image || DEFAULT_PRODUCT} alt={p.nom} onError={(e) => { e.target.src = DEFAULT_PRODUCT; }} />
+                          {isResOnly && (
+                            <span style={{
+                              position: 'absolute',
+                              top: 6,
+                              left: 6,
+                              background: '#fef3c7',
+                              color: '#92400e',
+                              border: '1px solid #f59e0b',
+                              fontSize: '9px',
+                              fontWeight: '800',
+                              padding: '2px 6px',
+                              borderRadius: '6px'
+                            }}>
+                              Sur réservation
                             </span>
+                          )}
+                          {p.type === 'immobilier' ? (
+                            <span style={{ position: 'absolute', bottom: 6, right: 6, background: 'rgba(15, 23, 42, 0.75)', color: '#fff', fontSize: '9px', fontWeight: '800', padding: '2px 6px', borderRadius: '6px' }}>
+                              {p.pieces ? `${p.pieces} p.` : ''} {p.superficie ? `/ ${p.superficie}` : ''}
+                            </span>
+                          ) : p.type === 'vehicule' ? (
+                            <span style={{ position: 'absolute', bottom: 6, right: 6, background: 'rgba(15, 23, 42, 0.75)', color: '#fff', fontSize: '9px', fontWeight: '800', padding: '2px 6px', borderRadius: '6px' }}>
+                              {p.annee || ''} {p.kilometrage ? `• ${p.kilometrage}` : ''}
+                            </span>
+                          ) : (p.valeurUnite || p.unite) && (
+                            <span style={{ position: 'absolute', bottom: 6, right: 6, background: 'rgba(15, 23, 42, 0.75)', color: '#fff', fontSize: '9px', fontWeight: '800', padding: '2px 6px', borderRadius: '6px' }}>
+                              {p.valeurUnite ? `${p.valeurUnite} ` : ''}/{p.unite || 'pièce'}
+                            </span>
+                          )}
+                        </div>
+                        <div className="m-p-info">
+                          <h4>{p.nom}</h4>
+                          {(groupDate || groupDest) && (
+                            <div style={{
+                              fontSize: '10px',
+                              color: '#0369a1',
+                              background: '#f0f9ff',
+                              border: '1px solid #bae6fd',
+                              borderRadius: '6px',
+                              padding: '3px 6px',
+                              marginBottom: '6px',
+                              fontWeight: 700,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 2
+                            }}>
+                              {groupDate && <span>📅 {groupDate}</span>}
+                              {groupDest && <span>📍 {groupDest}</span>}
+                            </div>
+                          )}
+                          <div className="m-p-footer">
+                            <div>
+                              <strong style={{ fontSize: '13px', color: '#6d28d9' }}>{Number(p.prix || 0).toLocaleString()} F</strong>
+                              <span style={{ fontSize: '10px', color: '#64748b', display: 'block' }}>
+                                {p.type === 'immobilier' ? (p.categorie || 'Immobilier') : p.type === 'vehicule' ? (p.marque || 'Véhicule') : (p.valeurUnite ? `${p.valeurUnite} / ${p.unite || 'pièce'}` : (p.unite || 'pièce'))}
+                              </span>
+                            </div>
+                            <ChevronRight size={16} className="m-chevron-icon"/>
                           </div>
-                          <ChevronRight size={16} className="m-chevron-icon"/>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
 
             {activeTab === 'ventes' && (
-              <OrdersView 
-                orders={orders} 
-                completedOrders={completedOrders} 
+              <OrdersView
+                orders={orders}
+                completedOrders={completedOrders}
                 onOrderClick={setSelectedOrderId}
               />
             )}
@@ -459,10 +438,10 @@ function VendeurDashboardContent() {
             )}
 
             {activeTab === 'profil' && (
-              <ProfileView 
-                user={userProfile} 
-                stats={stats} 
-                onOpenRecharge={() => setShowRechargeModal(true)} 
+              <ProfileView
+                user={userProfile}
+                stats={stats}
+                onOpenRecharge={() => setShowRechargeModal(true)}
               />
             )}
           </>
@@ -470,32 +449,32 @@ function VendeurDashboardContent() {
       </main>
 
       <nav style={styles.bottomNav}>
-        <button 
-          style={{ ...styles.navButton, ...(activeTab === 'stock' ? styles.activeNavButton : {}) }} 
+        <button
+          style={{ ...styles.navButton, ...(activeTab === 'stock' ? styles.activeNavButton : {}) }}
           onClick={() => setActiveTab('stock')}
         >
           <Package size={22} strokeWidth={activeTab === 'stock' ? 2.5 : 1.8} />
           <span style={styles.navLabel}>Articles</span>
         </button>
 
-        <button 
-          style={{ ...styles.navButton, ...(activeTab === 'ventes' ? styles.activeNavButton : {}) }} 
+        <button
+          style={{ ...styles.navButton, ...(activeTab === 'ventes' ? styles.activeNavButton : {}) }}
           onClick={() => setActiveTab('ventes')}
         >
           <ShoppingBag size={22} strokeWidth={activeTab === 'ventes' ? 2.5 : 1.8} />
           <span style={styles.navLabel}>Ventes</span>
         </button>
 
-        <button 
-          style={{ ...styles.navButton, ...(activeTab === 'messagerie' ? styles.activeNavButton : {}) }} 
+        <button
+          style={{ ...styles.navButton, ...(activeTab === 'messagerie' ? styles.activeNavButton : {}) }}
           onClick={() => setActiveTab('messagerie')}
         >
           <MessageSquare size={22} strokeWidth={activeTab === 'messagerie' ? 2.5 : 1.8} />
           <span style={styles.navLabel}>Messagerie</span>
         </button>
 
-        <button 
-          style={{ ...styles.navButton, ...(activeTab === 'profil' ? styles.activeNavButton : {}) }} 
+        <button
+          style={{ ...styles.navButton, ...(activeTab === 'profil' ? styles.activeNavButton : {}) }}
           onClick={() => setActiveTab('profil')}
         >
           <User size={22} strokeWidth={activeTab === 'profil' ? 2.5 : 1.8} />
@@ -504,9 +483,9 @@ function VendeurDashboardContent() {
       </nav>
 
       {showModal && (
-        <ProductModal 
-          user={userProfile} 
-          product={editingProduct} 
+        <ProductModal
+          user={userProfile}
+          product={editingProduct}
           productCount={products.length}
           onClose={() => setShowModal(false)}
           onRequireRecharge={() => setShowRechargeModal(true)}
@@ -514,9 +493,9 @@ function VendeurDashboardContent() {
       )}
 
       {showRechargeModal && (
-        <RechargeModal 
-          user={userProfile} 
-          onClose={() => setShowRechargeModal(false)} 
+        <RechargeModal
+          user={userProfile}
+          onClose={() => setShowRechargeModal(false)}
         />
       )}
     </div>
@@ -551,7 +530,7 @@ function VendorMessagingView({ user }) {
     try {
       await addDoc(collection(db, 'inAppMessages'), {
         senderId: user.id,
-        receiverId: 'support', 
+        receiverId: 'support',
         vendorId: user.id,
         text: newMessage,
         timestamp: serverTimestamp(),
@@ -566,7 +545,8 @@ function VendorMessagingView({ user }) {
 
   const handleCoursierPaymentQuery = () => {
     const hashedPhone = hashPhoneNumber(user?.telephone);
-    const text = `Bonjour Assistance Mambo,\nJe souhaite confirmer le paiement de ma commission de coursier.\n(Vendeur: ${user?.nomBoutique || 'Boutique'} | Tél: ${hashedPhone})\n\nVoici mon reçu complet Wave pour vérification.`;
+    const hashedName = hashPersonName(user?.nomBoutique || 'Boutique');
+    const text = `Bonjour Assistance Mambo,\nJe souhaite confirmer le paiement de ma commission de coursier.\n(Vendeur: ${hashedName} | Tél: ${hashedPhone})\n\nVoici mon reçu complet Wave pour vérification.`;
     window.open(`https://wa.me/225${ADMIN_PHONE}?text=${encodeURIComponent(text)}`, '_blank');
   };
 
@@ -683,18 +663,18 @@ function RechargeModal({ user, onClose }) {
   const [showWaveFallback, setShowWaveFallback] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
-  const API_BASE = process.env.REACT_APP_API_URL || "https://pwa-backend-psyy.onrender.com";
+  const API_BASE = process.env.REACT_APP_API_URL || "https://mambo-livraison-service-web.onrender.com";
 
   const handleGeniusPay = async () => {
     if (!user?.id) {
       toast.error("Utilisateur non identifié.");
       return;
     }
-    
+
     setIsLoading(true);
     try {
       const token = await auth.currentUser.getIdToken();
-      
+
       const res = await fetch(`${API_BASE}/api/payment/geniuspay`, {
         method: "POST",
         headers: {
@@ -744,12 +724,13 @@ function RechargeModal({ user, onClose }) {
 
   const openWhatsApp = () => {
     const hashedPhone = hashPhoneNumber(user?.telephone);
-    const userIdentifier = user 
-      ? `\n(Vendeur: ${user.nomBoutique || user.nomComplet || 'Inconnu'} | Tél: ${hashedPhone} | UID: ${user.id})` 
+    const hashedName = hashPersonName(user?.nomBoutique || user?.nomComplet || 'Inconnu');
+    const userIdentifier = user
+      ? `\n(Vendeur: ${hashedName} | Tél: ${hashedPhone} | UID: ${user.id.slice(0, 8)})`
       : '';
-    
+
     const text = `Bonjour Assistance MAMBO,\nJe prépare mon rechargement de solde via Wave.${userIdentifier}\n\nVoici le reçu de ma transaction pour le contrôle et le crédit immédiat de mon solde.`;
-    
+
     window.open(`https://wa.me/225${ADMIN_PHONE}?text=${encodeURIComponent(text)}`, '_blank');
     setWhatsappOpened(true);
   };
@@ -762,7 +743,7 @@ function RechargeModal({ user, onClose }) {
     <div className="m-modal-fs fade-in" style={{ zIndex: 1100, background: '#f8fafc', overflowY: 'auto', paddingBottom: 30 }}>
       <div className="m-modal-header" style={{ background: '#fff', borderBottom: '1px solid #e2e8f0', padding: '16px 20px' }}>
         <button type="button" onClick={onClose}><X size={24}/></button>
-        <h3 style={{ fontSize: 16, fontWeight: 800, color: '#0f172a' }}>Rechargement de solde</h3>
+        <h3 style={{ fontSize: 13, fontWeight: 800, color: '#0f172a' }}>Rechargement de solde</h3>
         <div></div>
       </div>
 
@@ -777,7 +758,7 @@ function RechargeModal({ user, onClose }) {
           <p style={{ fontSize: 13, color: '#64748b', lineHeight: 1.5, marginBottom: 16 }}>
             Payez par Wave, Orange Money, MTN, Moov ou carte bancaire. Vos jetons seront crédités automatiquement après confirmation.
           </p>
-          <button 
+          <button
             onClick={handleGeniusPay}
             disabled={isLoading}
             style={{
@@ -802,7 +783,7 @@ function RechargeModal({ user, onClose }) {
         </div>
 
         <div style={{ textAlign: 'center', marginBottom: 16 }}>
-          <button 
+          <button
             onClick={() => setShowWaveFallback(!showWaveFallback)}
             style={{ background: 'none', border: 'none', color: '#64748b', fontSize: 12, textDecoration: 'underline', cursor: 'pointer' }}
           >
@@ -812,17 +793,17 @@ function RechargeModal({ user, onClose }) {
 
         {showWaveFallback && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div style={{ 
-              background: '#fff', 
-              borderRadius: 16, 
-              padding: 16, 
+            <div style={{
+              background: '#fff',
+              borderRadius: 16,
+              padding: 16,
               border: whatsappOpened ? '1px solid #16a34a' : '2px solid #0284c7',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.03)' 
+              boxShadow: '0 4px 12px rgba(0,0,0,0.03)'
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                <div style={{ 
-                  width: 24, height: 24, borderRadius: '50%', background: whatsappOpened ? '#16a34a' : '#0284c7', 
-                  color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700 
+                <div style={{
+                  width: 24, height: 24, borderRadius: '50%', background: whatsappOpened ? '#16a34a' : '#0284c7',
+                  color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700
                 }}>
                   {whatsappOpened ? '✓' : '1'}
                 </div>
@@ -832,7 +813,7 @@ function RechargeModal({ user, onClose }) {
                 Ouvrez la discussion avec l'assistance pour pouvoir y partager votre reçu Wave.
               </p>
               <div style={{ marginLeft: 34 }}>
-                <button 
+                <button
                   onClick={openWhatsApp}
                   style={{
                     width: '100%',
@@ -855,18 +836,18 @@ function RechargeModal({ user, onClose }) {
               </div>
             </div>
 
-            <div style={{ 
-              background: '#fff', 
-              borderRadius: 16, 
-              padding: 16, 
+            <div style={{
+              background: '#fff',
+              borderRadius: 16,
+              padding: 16,
               border: '1px solid #e2e8f0',
               opacity: whatsappOpened ? 1 : 0.6,
-              boxShadow: '0 4px 12px rgba(0,0,0,0.03)' 
+              boxShadow: '0 4px 12px rgba(0,0,0,0.03)'
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                <div style={{ 
-                  width: 24, height: 24, borderRadius: '50%', background: '#64748b', 
-                  color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700 
+                <div style={{
+                  width: 24, height: 24, borderRadius: '50%', background: '#64748b',
+                  color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700
                 }}>
                   2
                 </div>
@@ -876,7 +857,7 @@ function RechargeModal({ user, onClose }) {
                 Effectuez votre paiement sur Wave puis partagez directement le reçu complet dans la discussion.
               </p>
               <div style={{ marginLeft: 34 }}>
-                <button 
+                <button
                   onClick={handleWavePay}
                   disabled={!whatsappOpened}
                   style={{
@@ -910,17 +891,17 @@ function RechargeModal({ user, onClose }) {
   );
 }
 
-// ── Modal Produit & Services (Avec Scroll & Catégorie par défaut) ─────────────
+// ── Modal Produit & Services ──────────────────────────────────────────────────
 function ProductModal({ user, product, productCount, onClose, onRequireRecharge }) {
-  // Détection automatique de la catégorie par défaut du vendeur
   const defaultCategory = normalizeCategoryId(user?.categorie || 'boutique');
-  
+
   const [type, setType]       = useState(defaultCategory);
   const [loading, setLoading] = useState(false);
   const [images, setImages]   = useState([]);
   const [f, setF]             = useState({
     nom: '', prix: '', stock: '1', description: '', categorie: '', unite: 'pièce', valeurUnite: '1',
-    pieces: '', superficie: '', localisationBien: '', annee: '', kilometrage: '', transmission: ''
+    pieces: '', superficie: '', localisationBien: '', annee: '', kilometrage: '', transmission: '',
+    surReservation: false, delaiReservation: '', dateLivraisonGroupee: '', destinationGroupee: ''
   });
 
   const subCats = useMemo(() => getSubCategories(type), [type]);
@@ -933,9 +914,9 @@ function ProductModal({ user, product, productCount, onClose, onRequireRecharge 
       setImages(existingImages.map((url) =>
         typeof url === 'string' ? { preview: url, url } : url
       ));
-      setF({ 
-        ...product, 
-        categorie: product.categorie || getSubCategories(t)[0], 
+      setF({
+        ...product,
+        categorie: product.categorie || getSubCategories(t)[0],
         unite: product.unite || 'pièce',
         valeurUnite: product.valeurUnite || '1',
         pieces: product.pieces || '',
@@ -943,15 +924,20 @@ function ProductModal({ user, product, productCount, onClose, onRequireRecharge 
         localisationBien: product.localisationBien || '',
         annee: product.annee || '',
         kilometrage: product.kilometrage || '',
-        transmission: product.transmission || ''
+        transmission: product.transmission || '',
+        surReservation: Boolean(product.surReservation || product.reservationOnly),
+        delaiReservation: product.delaiReservation || '',
+        dateLivraisonGroupee: product.dateLivraisonGroupee || product.groupDeliveryDate || '',
+        destinationGroupee: product.destinationGroupee || product.groupDestination || ''
       });
     } else {
       const cats = getSubCategories(defaultCategory);
       setType(defaultCategory);
       setImages([]);
-      setF({ 
+      setF({
         nom: '', prix: '', stock: '1', description: '', categorie: cats[0], unite: 'pièce', valeurUnite: '1',
-        pieces: '', superficie: '', localisationBien: '', annee: '', kilometrage: '', transmission: ''
+        pieces: '', superficie: '', localisationBien: '', annee: '', kilometrage: '', transmission: '',
+        surReservation: false, delaiReservation: '', dateLivraisonGroupee: '', destinationGroupee: ''
       });
     }
   }, [product, defaultCategory]);
@@ -1005,21 +991,28 @@ function ProductModal({ user, product, productCount, onClose, onRequireRecharge 
         throw new Error("Impossible d'uploader les images.");
       }
 
+      const reservationFlag = Boolean(f.surReservation);
+
       const baseData = {
-        nom:         f.nom || '',
-        prix:        Number(f.prix) || 0,
-        stock:       f.stock || '1',
-        valeurUnite: f.valeurUnite || '1',
-        unite:       f.unite || 'pièce',
-        description: f.description || '',
-        categorie:   f.categorie || '',
+        nom:                  f.nom || '',
+        prix:                 Number(f.prix) || 0,
+        stock:                f.stock || '1',
+        valeurUnite:          f.valeurUnite || '1',
+        unite:                f.unite || 'pièce',
+        description:          f.description || '',
+        categorie:            f.categorie || '',
         type,
-        images:      urls,
-        image:       urls[0] || DEFAULT_PRODUCT,
-        vendorId:    user.id,
-        vendeurId:   user.id,
-        nomBoutique: user?.nomBoutique || user?.enseigne || user?.nomComplet || '',
-        updatedAt:   serverTimestamp(),
+        images:               urls,
+        image:                urls[0] || DEFAULT_PRODUCT,
+        vendorId:             user.id,
+        vendeurId:            user.id,
+        nomBoutique:          user?.nomBoutique || user?.enseigne || user?.nomComplet || '',
+        surReservation:       reservationFlag,
+        reservationOnly:      reservationFlag,
+        delaiReservation:     reservationFlag ? (f.delaiReservation || 'Réservation requise') : '',
+        dateLivraisonGroupee: f.dateLivraisonGroupee || '',
+        destinationGroupee:   f.destinationGroupee || '',
+        updatedAt:            serverTimestamp(),
         ...(type === 'immobilier' && {
           pieces: f.pieces || '',
           superficie: f.superficie || '',
@@ -1068,12 +1061,84 @@ function ProductModal({ user, product, productCount, onClose, onRequireRecharge 
         </button>
       </div>
 
-      {/* Ajout du défilement fluide pour le corps du modal */}
       <div className="m-modal-scroll-body" style={{ padding: 20, overflowY: 'auto', maxHeight: 'calc(100vh - 70px)' }}>
         <CategorieDynamique mode="selection" categorie={type} onSelect={handleTypeChange}/>
         <CategorieDynamique mode="photos-only" categorie={type} images={images} setImages={setImages}/>
 
         <div style={{ marginTop: 12 }}>
+          <div
+            style={{
+              background: f.surReservation ? '#fffbeb' : '#f8fafc',
+              border: f.surReservation ? '1.5px solid #f59e0b' : '1px solid #e2e8f0',
+              borderRadius: 12,
+              padding: 12,
+              marginBottom: 14,
+            }}
+          >
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                cursor: 'pointer',
+                fontWeight: 700,
+                fontSize: 13,
+                color: '#0f172a',
+              }}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Calendar size={16} color="#d97706" />
+                <span>Disponible seulement sous réservation</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={Boolean(f.surReservation)}
+                onChange={(e) =>
+                  setF((prev) => ({
+                    ...prev,
+                    surReservation: e.target.checked,
+                    delaiReservation: e.target.checked
+                      ? prev.delaiReservation || "Réservation 24h à l'avance"
+                      : '',
+                  }))
+                }
+                style={{ width: 18, height: 18, accentColor: '#6d28d9', cursor: 'pointer' }}
+              />
+            </label>
+
+            {f.surReservation && (
+              <div style={{ marginTop: 10 }}>
+                <FormField label="Délai / condition de réservation">
+                  <input
+                    type="text"
+                    value={f.delaiReservation || ''}
+                    onChange={(e) => setF({ ...f, delaiReservation: e.target.value })}
+                    placeholder="Ex: Réservation 24h à l'avance, panier d'attiéké..."
+                  />
+                </FormField>
+              </div>
+            )}
+
+            <div style={{ marginTop: 10, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <FormField label="Date livraison groupée">
+                <input
+                  type="date"
+                  value={f.dateLivraisonGroupee || ''}
+                  onChange={(e) => setF({ ...f, dateLivraisonGroupee: e.target.value })}
+                />
+              </FormField>
+              <FormField label="Destination groupée (même zone)">
+                <input
+                  type="text"
+                  value={f.destinationGroupee || ''}
+                  onChange={(e) => setF({ ...f, destinationGroupee: e.target.value })}
+                  placeholder="Ex: Cocody Angré, Yopougon..."
+                />
+              </FormField>
+            </div>
+          </div>
+
           {type === 'immobilier' ? (
             <FormField label="Titre du bien (Ex: Villa 4 pièces avec piscine) *">
               <input type="text" value={f.nom || ''} onChange={e => setF({ ...f, nom: e.target.value })} placeholder="Ex: Appartement meublé 2 pièces..." />
@@ -1136,12 +1201,12 @@ function ProductModal({ user, product, productCount, onClose, onRequireRecharge 
           {type !== 'immobilier' && type !== 'vehicule' && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <FormField label="Quantité / Contenance">
-                <input 
-                  type="number" 
-                  step="any" 
-                  value={f.valeurUnite || ''} 
-                  onChange={e => setF({ ...f, valeurUnite: e.target.value })} 
-                  placeholder="Ex: 1, 5, 500..." 
+                <input
+                  type="number"
+                  step="any"
+                  value={f.valeurUnite || ''}
+                  onChange={e => setF({ ...f, valeurUnite: e.target.value })}
+                  placeholder="Ex: 1, 5, 500..."
                 />
               </FormField>
               <FormField label="Unité de mesure">
@@ -1174,7 +1239,7 @@ function ProductModal({ user, product, productCount, onClose, onRequireRecharge 
   );
 }
 
-// ── Vue des Commandes ────────────────────────────────────────────────────────
+// ── Vue des Commandes (Design soigné + Nom & Numéro masqués) ─────────────────
 function OrdersView({ orders, completedOrders, onOrderClick }) {
   const [filter, setFilter] = useState('actives');
   const list = filter === 'actives' ? orders : completedOrders;
@@ -1182,31 +1247,83 @@ function OrdersView({ orders, completedOrders, onOrderClick }) {
   return (
     <div className="m-orders-view fade-in">
       <div className="m-tabs-pills">
-        <button className={filter === 'actives' ? 'active' : ''} onClick={() => setFilter('actives')}>En cours</button>
-        <button className={filter === 'terminees' ? 'active' : ''} onClick={() => setFilter('terminees')}>Historique</button>
+        <button className={filter === 'actives' ? 'active' : ''} onClick={() => setFilter('actives')}>
+          <Clock size={14} /> En cours ({orders.length})
+        </button>
+        <button className={filter === 'terminees' ? 'active' : ''} onClick={() => setFilter('terminees')}>
+          <CheckCircle2 size={14} /> Historique ({completedOrders.length})
+        </button>
       </div>
-      <div style={{ padding:'0 16px' }}>
+
+      <div style={{ padding: '0 16px' }}>
         {list.length === 0 && (
-          <div style={{ textAlign:'center', padding:'60px 0', color:'#94a3b8', fontSize:12, fontWeight:700 }}>
-            Aucune commande
+          <div style={{
+            textAlign: 'center',
+            padding: '34px 20px',
+            background: '#ffffff',
+            borderRadius: 16,
+            border: '1px dashed #cbd5e1',
+            color: '#94a3b8',
+            fontSize: 13,
+            fontWeight: 700
+          }}>
+            <ShoppingBag size={32} color="#cbd5e1" style={{ marginBottom: 8 }} />
+            <div>{filter === 'actives' ? 'Aucune commande en cours' : 'Aucune vente dans l\'historique'}</div>
           </div>
         )}
-        {list.map(o => (
-          <div key={o.id} className="m-order-item-container" style={{ marginBottom: 12, background: '#fff', borderRadius: 16, border: '1px solid #f1f5f9', overflow: 'hidden' }}>
-            <div className="m-order-item" onClick={() => onOrderClick(o.id)} style={{ cursor: 'pointer', padding: 16 }}>
-              <div className="order-main" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <h4>{o.nom || o.clientName || 'Client'}</h4>
-                  <p style={{ fontSize: 11, color: '#64748b' }}>{o.orderId || o.id.substring(0, 8)}</p>
-                </div>
-                <div style={{ textAlign:'right' }}>
-                  <p><strong>{Number(o.amount || o.total || 0).toLocaleString()} F</strong></p>
-                  <span className="m-status-badge">{o.status}</span>
+
+        {list.map(o => {
+          const statusInfo = formatOrderStatus(o.status);
+          const maskedClientName = hashPersonName(o.nom || o.clientName || 'Client');
+          const rawClientPhone = o.telephoneClient || o.clientPhone || o.telephone || o.phone;
+          const maskedClientPhone = rawClientPhone ? hashPhoneNumber(rawClientPhone) : null;
+
+          return (
+            <div key={o.id} className="m-order-item-container">
+              <div className="m-order-item" onClick={() => onOrderClick(o.id)}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+                  <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+                    <div style={{
+                      width: 42,
+                      height: 42,
+                      borderRadius: 12,
+                      background: '#f3e8ff',
+                      color: '#6d28d9',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0
+                    }}>
+                      <Truck size={20} />
+                    </div>
+                    <div>
+                      <h4 style={{ fontSize: 13, fontWeight: 700, color: '#0f172a', margin: 0 }}>
+                        {maskedClientName}
+                      </h4>
+                      {maskedClientPhone && (
+                        <p style={{ fontSize: 11, color: '#475569', fontWeight: 600, margin: '2px 0 0' }}>
+                          📱 {maskedClientPhone}
+                        </p>
+                      )}
+                      <p style={{ fontSize: 11, color: '#94a3b8', fontFamily: 'monospace', margin: '3px 0 0' }}>
+                        #{o.orderId || o.id.substring(0, 8).toUpperCase()}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                    <div style={{ fontSize: 14, fontWeight: 800, color: '#0f172a' }}>
+                      {Number(o.amount || o.total || 0).toLocaleString()} F
+                    </div>
+                    <span className={`m-status-badge ${statusInfo.variant}`}>
+                      {statusInfo.label}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
@@ -1220,22 +1337,26 @@ function ProfileView({ user, stats, onOpenRecharge }) {
   return (
     <div className="m-profile-view fade-in" style={{ padding: 16 }}>
       <div className="m-profile-hero" style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 20 }}>
-        <img 
-          src={boutiqueLogo} 
+        <img
+          src={boutiqueLogo}
           alt={boutiqueNom || "Boutique"}
-          style={{ width: 80, height: 80, borderRadius: '20px', objectFit: 'cover' }} 
+          style={{ width: 80, height: 80, borderRadius: '20px', objectFit: 'cover', border: '1px solid #e2e8f0' }}
         />
         <div>
-          {boutiqueNom && <h3 style={{ margin: 0, fontSize: 18 }}>{boutiqueNom}</h3>}
-          {user?.telephone && <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>📱 {hashPhoneNumber(user.telephone)}</p>}
+          {boutiqueNom && <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>{boutiqueNom}</h3>}
+          {user?.telephone && (
+            <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b', fontWeight: 600 }}>
+              📱 {hashPhoneNumber(user.telephone)}
+            </p>
+          )}
         </div>
       </div>
 
-      <div style={{ 
-        background: 'linear-gradient(135deg, #6d28d9 0%, #4c1d95 100%)', 
-        borderRadius: 16, 
-        padding: 20, 
-        color: '#fff', 
+      <div style={{
+        background: 'linear-gradient(135deg, #6d28d9 0%, #4c1d95 100%)',
+        borderRadius: 16,
+        padding: 20,
+        color: '#fff',
         marginBottom: 20,
         display: 'flex',
         justifyContent: 'space-between',
@@ -1243,21 +1364,21 @@ function ProfileView({ user, stats, onOpenRecharge }) {
         boxShadow: '0 10px 20px rgba(109, 40, 217, 0.2)'
       }}>
         <div>
-          <span style={{ fontSize: 12, opacity: 0.9, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span style={{ fontSize: 13, opacity: 0.9, display: 'flex', alignItems: 'center', gap: 6 }}>
             <Coins size={16} /> Solde de Jetons
           </span>
-          <h2 style={{ fontSize: 28, margin: '6px 0 0', fontWeight: 800 }}>
+          <h2 style={{ fontSize: 21, margin: '6px 0 0', fontWeight: 800 }}>
             {Number(user?.jetons || 0).toLocaleString()} <span style={{ fontSize: 14, fontWeight: 400 }}>jetons</span>
           </h2>
         </div>
-        
-        <button 
+
+        <button
           onClick={onOpenRecharge}
           style={{
             background: '#ffffff',
             color: '#6d28d9',
             border: 'none',
-            padding: '10px 16px',
+            padding: '10px 13px',
             borderRadius: 10,
             fontWeight: 700,
             fontSize: 12,
@@ -1270,21 +1391,21 @@ function ProfileView({ user, stats, onOpenRecharge }) {
       </div>
 
       <div className="m-stats-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10, marginBottom: 20 }}>
-        <div className="stat-card" style={{ background: '#f8fafc', padding: 12, borderRadius: 12, textAlign: 'center' }}>
-          <small style={{ fontSize: 10, color: '#64748b' }}>CA</small>
-          <strong style={{ display: 'block', fontSize: 14 }}>{Number(stats.chiffreAffaires || 0).toLocaleString()} F</strong>
+        <div className="stat-card" style={{ background: '#ffffff', border: '1px solid #e2e8f0', padding: 12, borderRadius: 12, textAlign: 'center' }}>
+          <small style={{ fontSize: 10, color: '#64748b', fontWeight: 700 }}>CA</small>
+          <strong style={{ display: 'block', fontSize: 12, marginTop: 2 }}>{Number(stats.chiffreAffaires || 0).toLocaleString()} F</strong>
         </div>
-        <div className="stat-card" style={{ background: '#f8fafc', padding: 12, borderRadius: 12, textAlign: 'center' }}>
-          <small style={{ fontSize: 10, color: '#64748b' }}>Ventes</small>
-          <strong style={{ display: 'block', fontSize: 14 }}>{stats.totalVentes || 0}</strong>
+        <div className="stat-card" style={{ background: '#ffffff', border: '1px solid #e2e8f0', padding: 12, borderRadius: 12, textAlign: 'center' }}>
+          <small style={{ fontSize: 10, color: '#64748b', fontWeight: 700 }}>Ventes</small>
+          <strong style={{ display: 'block', fontSize: 12, marginTop: 2 }}>{stats.totalVentes || 0}</strong>
         </div>
-        <div style={{ background: '#f8fafc', padding: 12, borderRadius: 12, textAlign: 'center' }}>
-          <small style={{ fontSize: 10, color: '#64748b' }}>Articles</small>
-          <strong style={{ display: 'block', fontSize: 14 }}>{stats.totalProduits || 0}</strong>
+        <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', padding: 12, borderRadius: 12, textAlign: 'center' }}>
+          <small style={{ fontSize: 10, color: '#64748b', fontWeight: 700 }}>Articles</small>
+          <strong style={{ display: 'block', fontSize: 12, marginTop: 2 }}>{stats.totalProduits || 0}</strong>
         </div>
       </div>
 
-      <button className="m-btn-logout-large" onClick={() => signOut(auth)} style={{ width: '100%', padding: '12px', background: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: 12, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+      <button className="m-btn-logout-large" onClick={() => signOut(auth)} style={{ width: '100%', padding: '12px', background: '#fee2e2', color: '#dc2626', border: 'none', borderRadius: 12, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, cursor: 'pointer' }}>
         <LogOut size={18}/> Déconnexion
       </button>
     </div>

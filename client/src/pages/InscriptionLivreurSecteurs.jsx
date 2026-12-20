@@ -1,25 +1,23 @@
 // src/pages/InscriptionLivreurSecteurs.jsx (Partie 1)
 import React, { useState, useEffect } from "react";
 import { createUserWithEmailAndPassword } from "firebase/auth";
+import ConsentCheckbox from "../components/ConsentCheckbox";
+import { TERMS_VERSION } from "../legal/legalConfig";
 import {
   doc,
+  getDoc,
   serverTimestamp,
   setDoc,
-  collection,
-  query,
-  where,
-  getDocs,
 } from "firebase/firestore";
-import { ArrowLeft, Loader2, Upload, Lock, CheckCircle, XCircle, Truck } from "lucide-react";
+import { ArrowLeft, Loader2, Upload, Lock, Truck } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { toast, ToastContainer } from "react-toastify";
-import { createWorker } from 'tesseract.js';
 import { auth, db } from "../firebase";
 import WelcomeModal from "../components/WelcomeModal";
 import MamboLock from "../components/MamboLock";
 import CargoTypeSelector from "../components/CargoTypeSelector";
 import { getCargoTypeById } from "../utils/cargoTypes";
-import { cleanPhone, generatePatternPassword } from "../mamboUtils";
+import { cleanPhone, generatePatternPassword, securePattern } from "../mamboUtils";
 import "./InscriptionLivreurSecteurs.css";
 
 // --- ASSETS (taxiCompteurImg retiré pour éviter l'avertissement ESLint) ---
@@ -35,68 +33,6 @@ import antaraImg from "../assets/antara.png";
 
 const CLOUDINARY_PRESET = "mambo_upload";
 const CLOUDINARY_CLOUD = "dh157ll3x";
-
-const extractNomPrenomFromCNI = (text) => {
-  if (!text) return "";
-  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-  
-  let nom = "";
-  let prenom = "";
-
-  for (let i = 0; i < lines.length; i++) {
-    const lineUpper = lines[i].toUpperCase();
-
-    if ((lineUpper.includes("NOM") && !lineUpper.includes("PRENOM") && !lineUpper.includes("PRÉNOM")) || lineUpper === "NOM") {
-      if (i + 1 < lines.length) {
-        const nextLine = lines[i + 1].replace(/[^A-ZÀ-ÿ\s'-]/g, "").trim();
-        if (nextLine.length > 1) nom = nextLine;
-      }
-    }
-
-    if (lineUpper.includes("PRENOM") || lineUpper.includes("PRÉNOM")) {
-      if (i + 1 < lines.length) {
-        const nextLine = lines[i + 1].replace(/[^A-ZÀ-ÿ\s'-]/g, "").trim();
-        if (nextLine.length > 1) prenom = nextLine;
-      }
-    }
-  }
-
-  if (!nom || !prenom) {
-    const stopWords = [
-      "REPUBLIQUE", "COTE", "IVOIRE", "CARTE", "NATIONALE", "DIDENTITE", "IDENTITE",
-      "MINISTERE", "VALABLE", "EXPIRATION", "DELIVRANCE", "DELIVRE", "NE", "NEE",
-      "SEXE", "TAILLE", "PASSEPORT", "GIR", "NUMERO", "CODE", "TYPE", "COMMUNE",
-      "DOMICILE", "PROFESSION", "AUTORITE", "POLICE", "OFFICIEL", "SIGNATURE",
-      "IVOIRIENNE", "CIV", "MEMNI"
-    ];
-
-    const candidates = [];
-    for (const line of lines) {
-      const upper = line.toUpperCase();
-      if (/\d/.test(upper)) continue;
-      const cleanLine = upper.replace(/[^A-ZÀ-ÿ\s'-]/g, "").trim();
-      if (cleanLine.length < 3) continue;
-      if (stopWords.some(w => upper.includes(w))) continue;
-      candidates.push(cleanLine);
-    }
-
-    if (candidates.length >= 2) {
-      for (const cand of candidates) {
-        if (cand.split(" ").length === 1 && !nom) {
-          nom = cand;
-        } else if (cand.split(" ").length > 1 && !prenom) {
-          prenom = cand;
-        }
-      }
-      if (!nom && candidates[0]) nom = candidates[0];
-      if (!prenom && candidates[1]) prenom = candidates[1];
-    } else if (candidates.length === 1 && !nom) {
-      nom = candidates[0];
-    }
-  }
-
-  return [nom, prenom].filter(Boolean).join(" ").trim();
-};
 
 const uploadToCloudinary = async (file) => {
   if (!file || !(file instanceof File) || file.size === 0)
@@ -166,6 +102,8 @@ const SECTEURS_CONFIG = {
       { id: "vtc", label: "Cargo", img: vtcDefaultImg },
       { id: "saloni", label: "Saloni (Tricycle)", img: saloniImg },
       { id: "antara", label: "Antara", img: antaraImg },
+      { id: "pieton", label: "Piéton", img: taxiEcoImg },
+      { id: "bicyclette", label: "Bicyclette", img: taxiConfortImg },
     ],
   },
 };
@@ -180,6 +118,7 @@ const MARQUES = {
   saloni: ["ALBATROS", "KAWASAKI", "SANYA", "HAOJUE", "AUTRE"],
   antara: ["MITSUBISHI", "ISUZU", "TOYOTA DINA", "HYUNDAI HD", "BAJAJ", "AUTRE"],
 };
+
 // src/pages/InscriptionLivreurSecteurs.jsx (Partie 2)
 export default function InscriptionLivreurSecteurs() {
   const navigate = useNavigate();
@@ -198,20 +137,16 @@ export default function InscriptionLivreurSecteurs() {
   const [marqueVehicule, setMarqueVehicule] = useState("");
   const [pattern, setPattern] = useState([]);
   const [contrat, setContrat] = useState(false);
-  const [idExtracted, setIdExtracted] = useState(false);
-  const [ocrFailed, setOcrFailed] = useState(false);
-  const [noCniMode, setNoCniMode] = useState(false);
+  const [acceptTerms, setAcceptTerms] = useState(false);
 
   const [files, setFiles] = useState({
     pfp: null,
     engin: null,
-    cni: null,
     permis: null,
   });
 
   const [loading, setLoading] = useState(false);
   const [loadingStep, setLoadingStep] = useState("");
-  const [isExtractingId, setIsExtractingId] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
 
   const isCargoCategory =
@@ -225,50 +160,13 @@ export default function InscriptionLivreurSecteurs() {
     window.scrollTo(0, 0);
   }, [zoneKey, config.vehicles]);
 
-  const extractDataWithTesseract = async (file) => {
-    try {
-      setIsExtractingId(true);
-      setOcrFailed(false);
-      toast.info("Analyse OCR locale par Tesseract.js...");
-
-      const worker = await createWorker('fra');
-      const ret = await worker.recognize(file);
-      await worker.terminate();
-
-      const rawText = ret.data.text || "";
-      const extractedName = extractNomPrenomFromCNI(rawText);
-
-      if (extractedName && extractedName.length > 3) {
-        setNomCompletExtrait(extractedName);
-        setIdExtracted(true);
-        setOcrFailed(false);
-        toast.success(`Nom extrait : ${extractedName}`);
-      } else {
-        setOcrFailed(true);
-        setIdExtracted(false);
-        toast.warn("Lecture difficile. Saisissez votre nom manuellement.");
-      }
-    } catch (err) {
-      console.error("Erreur Tesseract OCR:", err);
-      setOcrFailed(true);
-      setIdExtracted(false);
-      toast.error("Échec de l'analyse. Saisissez votre nom manuellement.");
-    } finally {
-      setIsExtractingId(false);
-    }
-  };
-
-  const handleFileChange = async (e, type) => {
+  const handleFileChange = (e, type) => {
     const file = e.target.files[0];
     if (!file) return;
     if (file.size > 8 * 1024 * 1024) {
       return toast.error(`"${file.name}" dépasse 8 Mo.`);
     }
     setFiles((p) => ({ ...p, [type]: file }));
-    
-    if (type === "cni" && !config.isRural) {
-      await extractDataWithTesseract(file);
-    }
   };
 
   const isNonMotorized =
@@ -296,41 +194,37 @@ export default function InscriptionLivreurSecteurs() {
       return toast.error("Le numéro d'immatriculation est obligatoire.");
     }
 
-    const isCniRequired = !config.isRural || !noCniMode;
     if (
       !files.pfp ||
-      (isCniRequired && !files.cni) ||
       (!isNonMotorized && (!files.engin || !files.permis))
     ) {
       return toast.error("Joignez tous les documents obligatoires.");
     }
-    if (pattern.length < 3)
-      return toast.error("Le schéma doit comporter au moins 3 points.");
+    if (pattern.length < 5)
+      return toast.error("Le schéma doit comporter au moins 5 points.");
     if (!contrat)
       return toast.error("Vous devez accepter le contrat de partenariat.");
+    if (!acceptTerms)
+      return toast.error("Vous devez accepter les conditions d'utilisation et la politique de confidentialité.");
 
     const phoneE164 = "225" + phoneLocal;
-    const patternString = pattern.join("-");
 
     setLoading(true);
     try {
-      const [snapLocal, snapE164] = await Promise.all([
-        getDocs(
-          query(collection(db, "users"), where("telephone", "==", phoneLocal))
-        ),
-        getDocs(
-          query(collection(db, "users"), where("telephone", "==", phoneE164))
-        ),
-      ]);
-
-      if (!snapLocal.empty || !snapE164.empty) {
-        setLoading(false);
-        return toast.error("Ce numéro est déjà associé à un compte.");
+      // Pré-vérification du doublon : lecture de l'index (autorisée sans connexion).
+      // La vraie protection reste Firebase Auth (auth/email-already-in-use).
+      try {
+        const snapIndex = await getDoc(doc(db, "phoneIndex", phoneE164));
+        if (snapIndex.exists()) {
+          setLoading(false);
+          return toast.error("Ce numéro est déjà associé à un compte.");
+        }
+      } catch (readErr) {
+        console.warn("Vérification doublon indisponible :", readErr.code);
       }
 
       setLoadingStep("Téléversement des fichiers...");
       const pUrl = await uploadToCloudinary(files.pfp);
-      const cUrl = files.cni ? await uploadToCloudinary(files.cni) : "";
       const vUrl =
         !isNonMotorized && files.engin
           ? await uploadToCloudinary(files.engin)
@@ -372,7 +266,6 @@ export default function InscriptionLivreurSecteurs() {
         telephoneE164: phoneE164,
         phone: phoneLocal,
         whatsappLid: "",
-        phoneVerified: false,
         email: technicalEmail,
         technicalEmail,
         role: config.role,
@@ -394,19 +287,17 @@ export default function InscriptionLivreurSecteurs() {
 
         photoProfileURL: pUrl,
         vehiclePhotoURL: vUrl,
-        cniURL: cUrl,
         permisURL: perUrl,
-        cniVerified: false,
-        hasCni: !!cUrl,
         solde: 0,
-        jetons: 3000,
+        termsVersion: TERMS_VERSION,
+        termsAcceptedAt: serverTimestamp(),
+        jetons: 0, // le bonus de bienvenue (3000) est crédité par le serveur
         isCertified: false,
         isAvailable: true,
         isOnline: true,
         isActive: true,
         contactSaved: false,
         method: "pattern",
-        mamboLockPattern: patternString,
         createdAt: serverTimestamp(),
       };
 
@@ -422,6 +313,14 @@ export default function InscriptionLivreurSecteurs() {
         method: "pattern",
         createdAt: serverTimestamp(),
       });
+
+      setLoadingStep("Sécurisation du schéma...");
+      try {
+        await securePattern(pattern, "register");
+      } catch (secErr) {
+        console.warn("securePattern :", secErr.message);
+        toast.warning("Compte créé. Votre schéma sera sécurisé à votre première connexion.");
+      }
 
       setLoadingStep("");
       setShowWelcome(true);
@@ -471,122 +370,16 @@ export default function InscriptionLivreurSecteurs() {
               />
             </div>
 
-            {/* BLOC CNI ET/OU SAISIE NOM */}
-            <div className="upload-group">
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-                <label style={{ margin: 0 }}>PIÈCE D'IDENTITÉ (CNI)</label>
-                {config.isRural && !noCniMode && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNoCniMode(true);
-                      setFiles(p => ({ ...p, cni: null }));
-                    }}
-                    style={{
-                      background: "transparent",
-                      border: "none",
-                      color: "#f59e0b",
-                      fontSize: "11px",
-                      fontWeight: "700",
-                      cursor: "pointer",
-                      textDecoration: "underline"
-                    }}
-                  >
-                    Je n'ai pas de CNI
-                  </button>
-                )}
-              </div>
-
-              {!noCniMode ? (
-                <>
-                  <label className={`upload-box ${files.cni ? "completed" : ""}`}>
-                    <Upload size={20} />
-                    <span>
-                      {files.cni ? files.cni.name : "Importer votre CNI (Recto)"}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*,application/pdf"
-                      onChange={(e) => handleFileChange(e, "cni")}
-                      hidden
-                      required={!config.isRural}
-                    />
-                  </label>
-
-                  {isExtractingId && (
-                    <p style={{ color: "#38bdf8", fontSize: "12px", marginTop: "8px" }}>
-                      Analyse OCR locale en cours...
-                    </p>
-                  )}
-
-                  {idExtracted && nomCompletExtrait && (
-                    <div
-                      style={{
-                        color: "#10b981",
-                        fontSize: "13px",
-                        fontWeight: "700",
-                        marginTop: "10px",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "6px",
-                        background: "rgba(16,185,129,0.1)",
-                        padding: "10px 12px",
-                        borderRadius: "12px",
-                        border: "1px solid #10b981",
-                      }}
-                    >
-                      <CheckCircle size={16} /> Nom extrait : {nomCompletExtrait}
-                    </div>
-                  )}
-
-                  {(ocrFailed || (files.cni && !idExtracted && !isExtractingId) || config.isRural) && (
-                    <div className="input-field" style={{ marginTop: "14px" }}>
-                      <label style={{ color: config.isRural ? "#10b981" : "#f59e0b" }}>
-                        NOM ET PRÉNOMS {config.isRural ? "(Zone Rurale)" : "(saisie manuelle)"}
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Ex: KOUASSI JEAN MARC"
-                        value={nomCompletExtrait}
-                        onChange={(e) => {
-                          const val = e.target.value.toUpperCase();
-                          setNomCompletExtrait(val);
-                          setIdExtracted(val.trim().length >= 3);
-                        }}
-                        required
-                        style={{ borderColor: "#10b981", background: "#f0fdf4" }}
-                      />
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div style={{ background: "#fffbeb", border: "1px solid #f59e0b", padding: "12px", borderRadius: "14px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-                    <span style={{ fontSize: "11px", fontWeight: "800", color: "#d97706" }}>
-                      INSCRIPTION RURALE SANS CNI
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setNoCniMode(false)}
-                      style={{ background: "transparent", border: "none", color: "#64748b", cursor: "pointer" }}
-                    >
-                      <XCircle size={18} />
-                    </button>
-                  </div>
-
-                  <div className="input-field" style={{ margin: 0 }}>
-                    <label style={{ color: "#d97706", fontSize: "11px" }}>SAISISSEZ VOTRE NOM ET PRÉNOMS</label>
-                    <input
-                      type="text"
-                      placeholder="Ex: KOUASSI JEAN MARC"
-                      value={nomCompletExtrait}
-                      onChange={(e) => setNomCompletExtrait(e.target.value.toUpperCase())}
-                      required
-                      style={{ borderColor: "#f59e0b", background: "#ffffff" }}
-                    />
-                  </div>
-                </div>
-              )}
+            {/* NOM ET PRÉNOMS */}
+            <div className="input-field">
+              <label>NOM ET PRÉNOMS</label>
+              <input
+                type="text"
+                placeholder="Ex: KOUASSI JEAN MARC"
+                value={nomCompletExtrait}
+                onChange={(e) => setNomCompletExtrait(e.target.value.toUpperCase())}
+                required
+              />
             </div>
 
             {/* PHOTO DE PROFIL */}
@@ -845,8 +638,10 @@ export default function InscriptionLivreurSecteurs() {
               </label>
             </div>
 
+            <ConsentCheckbox checked={acceptTerms} onChange={setAcceptTerms} role="livreur" />
+
             {/* BOUTON VALIDATION */}
-            <button type="submit" className="login-btn full-width" disabled={loading}>
+            <button type="submit" className="login-btn full-width" disabled={loading || !acceptTerms}>
               {loading ? (
                 <>
                   <Loader2 className="animate-spin" size={20} />

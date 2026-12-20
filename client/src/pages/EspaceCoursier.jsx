@@ -5,6 +5,7 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { auth, db } from "../firebase";
 import { openWhatsApp } from "../mamboUtils";
+import PhoneVerifyGate from "../components/PhoneVerifyGate";
 
 const ARRIVED_STATUSES = ["arrived_at_pickup", "in_transit", "completed"];
 
@@ -289,6 +290,9 @@ export default function EspaceCoursier() {
 
   return (
     <div style={S.container}>
+      {/* Intégration du composant PhoneVerifyGate */}
+      <PhoneVerifyGate userData={userData} />
+
       {showAssistanceModal && (
         <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm">
           <div className="w-full max-w-sm p-6 text-center bg-white shadow-2xl rounded-3xl">
@@ -357,7 +361,7 @@ export default function EspaceCoursier() {
         )}
       </header>
 
-      {/* --- MENU PRINCIPAL (Commandes, Gains, Infos Utiles, Déconnexion) --- */}
+      {/* --- MENU PRINCIPAL --- */}
       <nav style={S.mainMenuContainer}>
         <button
           style={activeTab === "commandes" ? { ...S.mainMenuBtn, ...S.activeMainMenuBtn } : S.mainMenuBtn}
@@ -429,7 +433,6 @@ export default function EspaceCoursier() {
           </div>
         )}
 
-        {/* --- SECTION COMMANDES --- */}
         {!loading && activeTab === "commandes" && subTab === "dispo" && (
           <div style={S.scrollableSection}>
             {commandesDispo.length === 0 ? (
@@ -529,7 +532,6 @@ export default function EspaceCoursier() {
           </div>
         )}
 
-        {/* --- SECTION GAINS --- */}
         {!loading && activeTab === "gains" && (
           <div style={S.scrollableSection}>
             <div style={S.card}>
@@ -549,7 +551,6 @@ export default function EspaceCoursier() {
           </div>
         )}
 
-        {/* --- SECTION INFOS UTILES --- */}
         {!loading && activeTab === "infos" && (
           <div style={S.scrollableSection}>
             <div style={S.card}>
@@ -557,10 +558,10 @@ export default function EspaceCoursier() {
                 <Info size={20} color="#2563eb" /> Guide & Informations Coursier
               </h3>
               <ul style={{ paddingLeft: "20px", color: "#334155", fontSize: "14px", lineHeight: "1.6", display: "flex", flexDirection: "column", gap: "10px" }}>
-                <li><strong>Validation des commandes :</strong> Traitez uniquement les commandes validées par l'IA pour garantir les règlements.</li>
-                <li><strong>Réservation de livreur :</strong> Une fois les courses d'achats prêtes, assignez un livreur moto pour effectuer la livraison chez le client.</li>
-                <li><strong>Commission (500 F) :</strong> Le client règle la commission via WhatsApp à l'arrivée du livreur. La passation est validée après contrôle du reçu.</li>
-                <li><strong>Assistance :</strong> En cas de besoin, contactez l'assistance officielle Mambo via le bouton d'enregistrement du contact.</li>
+                <li><strong>Validation des commandes :</strong> Traitez uniquement les commandes validées par l&apos;IA pour garantir les règlements.</li>
+                <li><strong>Réservation de livreur :</strong> Une fois les courses d&apos;achats prêtes, assignez un livreur moto pour effectuer la livraison chez le client.</li>
+                <li><strong>Commission :</strong> Le client règle la commission via WhatsApp à l&apos;arrivée du livreur. La passation est validée après contrôle du reçu.</li>
+                <li><strong>Assistance :</strong> En cas de besoin, contactez l&apos;assistance officielle Mambo via le bouton d&apos;enregistrement du contact.</li>
               </ul>
             </div>
           </div>
@@ -589,7 +590,7 @@ function EnCoursCard({
         status: "en_attente_commission",
         commissionNotifiedAt: serverTimestamp(),
         inAppMessage:
-          "📦 Vos achats sont prêts ! Le livreur est arrivé. Payez la commission (500 F) via le lien WhatsApp, puis envoyez le reçu à l'assistance.",
+          "📦 Vos achats sont prêts ! Le livreur est arrivé. Payez la commission via le lien WhatsApp, puis envoyez le reçu à l'assistance.",
         inAppMessageRead: false,
         inAppMessageAt: serverTimestamp(),
       });
@@ -730,7 +731,7 @@ function EnCoursCard({
             <div>
               <strong>Client notifié automatiquement</strong>
               <p style={{ margin: "4px 0 0 0", fontSize: "12px", color: "#0369a1" }}>
-                WhatsApp + message in-app pour le paiement de la commission 500 F.
+                WhatsApp + message in-app pour le paiement de la commission.
               </p>
             </div>
           </div>

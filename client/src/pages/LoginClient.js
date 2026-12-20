@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import { auth, db } from "../firebase";
 import {
-  signInWithEmailAndPassword,
   GoogleAuthProvider,
   signInWithPopup,
 } from "firebase/auth";
@@ -13,7 +12,7 @@ import { Phone, Loader2, ArrowLeft, RefreshCcw, Shield } from "lucide-react";
 import {
   cleanPhone,
   authErrorMessage,
-  generatePatternPassword,
+  patternLogin,
 } from "../mamboUtils";
 import "react-toastify/dist/ReactToastify.css";
 import "./LoginClient.css";
@@ -60,7 +59,7 @@ export default function LoginClient() {
   const [telephone, setTelephone] = useState("+225");
   const [pattern, setPattern] = useState([]);
   const [phoneVerified, setPhoneVerified] = useState(false);
-  const [fetchedIndexData, setFetchedIndexData] = useState(null);
+  const [, setFetchedIndexData] = useState(null);
   const [fetchedPhoneLocal, setFetchedPhoneLocal] = useState("");
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -145,38 +144,8 @@ export default function LoginClient() {
 
     setLoading(true);
     try {
-      let technicalEmail =
-        fetchedIndexData?.email ||
-        `${fetchedPhoneLocal}@livraison-moto.firebaseapp.com`.toLowerCase();
-      const technicalPassword = generatePatternPassword(
-        pattern,
-        fetchedPhoneLocal
-      );
-
-      let userCredential;
-      try {
-        userCredential = await signInWithEmailAndPassword(
-          auth,
-          technicalEmail,
-          technicalPassword
-        );
-      } catch (signInErr) {
-        if (
-          signInErr.code === "auth/user-not-found" ||
-          signInErr.code === "auth/invalid-credential" ||
-          signInErr.code === "auth/wrong-password"
-        ) {
-          const legacyEmail =
-            `225${fetchedPhoneLocal}@livraison-moto.firebaseapp.com`.toLowerCase();
-          userCredential = await signInWithEmailAndPassword(
-            auth,
-            legacyEmail,
-            technicalPassword
-          );
-        } else {
-          throw signInErr;
-        }
-      }
+      // Le schéma est vérifié par le serveur (blocage progressif + jeton Firebase)
+      const userCredential = await patternLogin(fetchedPhoneLocal, pattern);
 
       await verifyAndRedirect(userCredential.user);
     } catch (err) {
@@ -186,6 +155,8 @@ export default function LoginClient() {
         err.code === "auth/invalid-credential"
       ) {
         toast.error("Schéma incorrect. Veuillez réessayer.");
+      } else if (err.code === "auth/too-many-requests" || String(err.code || "").startsWith("mambo/")) {
+        toast.error(err.message);
       } else {
         toast.error(authErrorMessage(err.code));
       }

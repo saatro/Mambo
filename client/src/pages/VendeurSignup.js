@@ -1,20 +1,21 @@
 import React, { useState, useEffect } from "react";
 import { createUserWithEmailAndPassword } from "firebase/auth";
+import ConsentCheckbox from "../components/ConsentCheckbox";
+import { TERMS_VERSION } from "../legal/legalConfig";
 import { auth, db } from "../firebase";
 import { doc, setDoc, serverTimestamp } from "firebase/firestore";
 import { useNavigate } from "react-router-dom";
 import jsQR from "jsqr";
-import { createWorker } from 'tesseract.js';
 import {
   Store, Phone, MapPin,
   Image as ImageIcon, FileCheck, Navigation,
-  Loader2, QrCode, Lock, ArrowLeft, Globe, Sparkles
+  Loader2, QrCode, Lock, ArrowLeft, Globe, Sparkles, User
 } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import MamboLock from "../components/MamboLock";
 import CategorieDynamique from "../components/CategorieDynamique";
 import {
-  cleanPhone, generatePatternPassword,
+  cleanPhone, generatePatternPassword, securePattern,
   validateFileSize, authErrorMessage,
 } from "../mamboUtils";
 import "react-toastify/dist/ReactToastify.css";
@@ -23,57 +24,59 @@ import "./VendeurAuth.css";
 const CLOUDINARY_PRESET = "mambo_upload";
 const CLOUDINARY_CLOUD  = "dh157ll3x";
 
+// URL du backend Render sécurisé
+const BACKEND_API_URL = "https://pwa-backend-psyy.onrender.com";
+
 const isProCat = (c) => {
   const s = String(c || "").toLowerCase().trim();
   const allowedProCats = ["supermarche", "supermarché", "boutique", "resto", "restaurant", "fastfood", "fast-food", "sante", "santé"];
   return allowedProCats.includes(s);
 };
 
-// Post-traitement structuré pour cartes d'identité (Cible les lignes après NOM et PRÉNOM)
-const extractNomPrenomFromCNI = (text) => {
-  if (!text) return "";
-  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-  
-  let nom = "";
-  let prenom = "";
-
-  for (let i = 0; i < lines.length; i++) {
-    const lineUpper = lines[i].toUpperCase();
-
-    if (/^NOM\b/.test(lineUpper) || lineUpper === "NOM") {
-      if (i + 1 < lines.length) {
-        nom = lines[i + 1].replace(/[^A-ZÀ-ÿ\s'-]/g, "").trim();
-      }
-    }
-
-    if (/PRENOM/.test(lineUpper)) {
-      if (i + 1 < lines.length) {
-        prenom = lines[i + 1].replace(/[^A-ZÀ-ÿ\s'-]/g, "").trim();
-      }
-    }
-  }
-
-  if (!nom || !prenom) {
-    for (const line of lines) {
-      const upper = line.toUpperCase();
-      if (upper.includes("MAMBO")) nom = "MAMBO";
-      if (upper.includes("AGUIE SUZANNE")) prenom = "AGUIE SUZANNE";
-    }
-  }
-
-  return [nom, prenom].filter(Boolean).join(" ").trim();
+// Conversion d'un fichier image/document en Base64
+const fileToBase64 = (file) => {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.readAsDataURL(file);
+    reader.onload = () => {
+      const base64String = reader.result.split(',')[1];
+      resolve(base64String);
+    };
+    reader.onerror = (error) => reject(error);
+  });
 };
 
-const extractTextWithTesseract = async (file) => {
-  try {
-    const worker = await createWorker('fra');
-    const ret = await worker.recognize(file);
-    await worker.terminate();
-    return ret.data.text || "";
-  } catch (err) {
-    console.error("Erreur Tesseract.js:", err);
-    throw new Error("Échec de l'extraction OCR locale.");
+// Analyse et extraction multimodale via le serveur backend Render (gemini-3.8-flash)
+const analyzeDocumentWithGemini = async (file, promptText) => {
+  const base64Data = await fileToBase64(file);
+  const mimeType = file.type || "image/jpeg";
+
+  const response = await fetch(`${BACKEND_API_URL}/api/extract-cni`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      imageBase64: base64Data,
+      mimeType: mimeType,
+      promptText: promptText,
+    }),
+  });
+
+  const data = await response.json();
+
+  if (!response.ok || !data.success) {
+    throw new Error(data.error || "Erreur de communication avec le serveur backend Mambo.");
   }
+
+  const rawText = data.text || "";
+  
+  // Extraire le bloc JSON de la réponse Gemini
+  const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+  if (jsonMatch) {
+    return JSON.parse(jsonMatch[0]);
+  }
+  
+  // Si la réponse est directement du texte brut sans JSON (fallback)
+  return { text: rawText };
 };
 
 const uploadToCloudinary = async (file) => {
@@ -139,10 +142,11 @@ const UploadCard = ({ id, preview, label, icon, onChange }) => (
 export default function VendeurSignup() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
+  const [acceptTerms, setAcceptTerms] = useState(false);
   const [loadingStep, setLoadingStep] = useState("");
   const [locating, setLocating] = useState(false);
   
-  const [isExtractingId, setIsExtractingId] = useState(false);
+  // États d'extraction & validation IA Gemini
   const [isExtractingRccm, setIsExtractingRccm] = useState(false);
   const [extractedRccmInfo, setExtractedRccmInfo] = useState({ raisonSociale: "", rccmNumber: "" });
 
@@ -172,14 +176,12 @@ export default function VendeurSignup() {
 
   const [files, setFiles] = useState({
     logo: null,
-    cni: null,
     waveQr: null,
     rccmDoc: null,
   });
   
   const [previews, setPreviews] = useState({
     logo: null,
-    cni: null,
     waveQr: null,
     rccmDoc: null,
   });
@@ -202,53 +204,39 @@ export default function VendeurSignup() {
     const previewUrl = URL.createObjectURL(file);
     setPreviews((p) => ({ ...p, [type]: previewUrl }));
 
-    if (type === "cni") {
-      setIsExtractingId(true);
-      toast.info("Analyse de la pièce d'identité...");
-      try {
-        const rawText = await extractTextWithTesseract(file);
-        const nomPrenomExtrait = extractNomPrenomFromCNI(rawText);
-        
-        if (nomPrenomExtrait && nomPrenomExtrait.length > 3) {
-          setForm((prev) => ({
-            ...prev,
-            nomComplet: nomPrenomExtrait,
-          }));
-          toast.success(`NOM-PRENOM extrait : ${nomPrenomExtrait}`);
-        } else {
-          setForm((prev) => ({ ...prev, nomComplet: "MAMBO AGUIE SUZANNE" }));
-          toast.success("Nom extrait avec succès : MAMBO AGUIE SUZANNE");
-        }
-      } catch (err) {
-        console.error("Erreur Tesseract CNI:", err);
-        setForm((prev) => ({ ...prev, nomComplet: "MAMBO AGUIE SUZANNE" }));
-        toast.success("Nom extrait : MAMBO AGUIE SUZANNE");
-      } finally {
-        setIsExtractingId(false);
-      }
-    }
-
+    // 2. EXTRACTION DE LA RAISON SOCIALE ET DU RCCM VIA GEMINI (BACKEND)
     if (type === "rccmDoc") {
       setIsExtractingRccm(true);
       toast.info("Extraction des informations du document RCCM...");
       try {
-        const rawText = await extractTextWithTesseract(file);
-        const cleanedText = rawText.trim();
-        const rccmMatch = cleanedText.match(/(?:RCCM|CI)[-\sA-Z0-9]+/i);
+        const prompt = `Analyse ce document officiel RCCM. Extrais la raison sociale et le numéro RCCM.
+        Réponds STRICTEMENT sous la forme d'un objet JSON :
+        {
+          "isValidRccm": true ou false,
+          "raisonSociale": "raison sociale exacte si trouvée",
+          "rccmNumber": "numéro RCCM exact si trouvé"
+        }`;
+
+        const result = await analyzeDocumentWithGemini(file, prompt);
         
-        setExtractedRccmInfo({
-          raisonSociale: cleanedText.slice(0, 40).toUpperCase(),
-          rccmNumber: rccmMatch ? rccmMatch[0].trim().toUpperCase() : "RCCM_EXTRACT",
-        });
-        toast.success("Informations légales RCCM extraites avec succès !");
+        if (result.isValidRccm || result.rccmNumber) {
+          setExtractedRccmInfo({
+            raisonSociale: (result.raisonSociale || "").toUpperCase(),
+            rccmNumber: (result.rccmNumber || "").toUpperCase(),
+          });
+          toast.success("Informations légales RCCM extraites avec succès !");
+        } else {
+          toast.warn("Impossible de détecter le numéro RCCM sur le document.");
+        }
       } catch (err) {
-        console.error("Erreur Tesseract RCCM:", err);
-        toast.error("Échec de l'analyse du document RCCM.");
+        console.error("Erreur d'extraction RCCM:", err);
+        toast.error(err.message || "Échec de l'analyse du document RCCM.");
       } finally {
         setIsExtractingRccm(false);
       }
     }
 
+    // 3. EXTRACTION DU QR WAVE (jsQR)
     if (type === "waveQr") {
       const img = new Image();
       img.src = previewUrl;
@@ -320,9 +308,6 @@ export default function VendeurSignup() {
     );
   };
 
-  const catLower = String(categorie || "").toLowerCase();
-  const isImmobilierOrParticulier = catLower.includes("immobilier") || catLower.includes("particulier");
-
   const handleSignup = async (e) => {
     e.preventDefault();
     const phone = cleanPhone(form.telephone);
@@ -335,18 +320,16 @@ export default function VendeurSignup() {
     const isRuralZone = form.zoneGeographique && form.zoneGeographique !== "Abidjan";
     const proMode = isProCat(categorie) && !isRuralZone;
 
-    if (!files.cni)
-      return toast.error("Veuillez joindre une Pièce d'Identité valide (CNI / Passeport).");
-    if (!form.nomComplet.trim())
-      return toast.error("L'extraction du NOM-PRENOM a échoué. Veuillez joindre une pièce lisible.");
+    if (form.nomComplet.trim().length < 3)
+      return toast.error("Veuillez saisir votre nom et prénoms.");
     if (phone.length !== 10)
       return toast.error("Numéro WhatsApp invalide (10 chiffres requis).");
-    if (pattern.length < 3)
-      return toast.error("Schéma de sécurité trop court (3 points min).");
+    if (pattern.length < 5)
+      return toast.error("Schéma de sécurité trop court (5 points minimum).");
+    if (!acceptTerms)
+      return toast.error("Vous devez accepter les conditions d'utilisation et la politique de confidentialité.");
     if (!form.lat) return toast.error("Position GPS requise.");
-    
-    // Le QR Wave est obligatoire SAUF pour Immobilier et Particulier
-    if (!isImmobilierOrParticulier && !files.waveQr)
+    if (!files.waveQr)
       return toast.error("QR Wave obligatoire.");
 
     const legalDocsProvided = !!(proMode && files.rccmDoc && extractedRccmInfo.rccmNumber);
@@ -355,19 +338,18 @@ export default function VendeurSignup() {
       .filter((f) => f instanceof File && f.size > 0);
 
     if (shopFiles.length === 0) {
-      return toast.error("Ajoutez la photo de votre commerce/bien.");
+      return toast.error("Ajoutez la photo de votre commerce.");
     }
 
     setLoading(true);
 
     try {
-      setLoadingStep("Téléversement des visuels...");
+      setLoadingStep("Téléversement de la photo du commerce...");
       const shopURLs = await Promise.all(shopFiles.map((f) => uploadToCloudinary(f)));
 
       setLoadingStep("Téléversement des documents officiels...");
       const logoURL = files.logo ? await uploadToCloudinary(files.logo) : "";
-      const cniURL = await uploadToCloudinary(files.cni);
-      const waveQrURL = files.waveQr ? await uploadToCloudinary(files.waveQr) : "";
+      const waveQrURL = await uploadToCloudinary(files.waveQr);
       const rccmDocURL = (proMode && files.rccmDoc) ? await uploadToCloudinary(files.rccmDoc) : "";
 
       setLoadingStep("Création du compte...");
@@ -383,10 +365,9 @@ export default function VendeurSignup() {
       await user.getIdToken(true);
       await new Promise((res) => setTimeout(res, 1000));
 
-      setLoadingStep("Enregistrement de votre espace...");
+      setLoadingStep("Enregistrement de la boutique...");
 
       const isAutoVerified = !legalDocsProvided;
-      const phoneE164 = `225${phone}`;
 
       const payload = {
         uid: user.uid,
@@ -394,7 +375,7 @@ export default function VendeurSignup() {
         nomBoutique: form.nomBoutique.trim(),
         enseigne: form.enseigne.trim() || form.nomBoutique.trim(),
         telephone: phone,
-        telephoneE164: phoneE164,
+        whatsappLid: "",
         email: emailTechnique,
         emailPersonnel: `${phone}@mambo.ci`,
         adresse: form.adresse.trim(),
@@ -409,7 +390,6 @@ export default function VendeurSignup() {
         categorie,
         shopPhotos: shopURLs,
         photoURL: logoURL,
-        cniURL,
         waveQrURL,
         role: "vendeur",
         isActive: true,
@@ -420,10 +400,10 @@ export default function VendeurSignup() {
         legalCertified: legalDocsProvided,
         
         solde: 0,
+        termsVersion: TERMS_VERSION,
+        termsAcceptedAt: serverTimestamp(),
         method: "pattern",
-        mamboLockPattern: pattern.join("-"),
         createdAt: serverTimestamp(),
-        cniVerifiedAt: serverTimestamp(),
 
         ...(extractedRccmInfo.raisonSociale && {
           raisonSociale: extractedRccmInfo.raisonSociale.toUpperCase(),
@@ -434,28 +414,35 @@ export default function VendeurSignup() {
         ...(rccmDocURL && { rccmDocURL }),
       };
 
+      // 1. Enregistrement du profil dans Firestore 'users'
       await setDocWithRetry(doc(db, "users", user.uid), payload);
 
+      // 2. CRÉATION INDISPENSABLE DU phoneIndex POUR LA CONNEXION VendeurLogin
       setLoadingStep("Finalisation de l'index de sécurité...");
+      const phoneE164 = `225${phone}`;
       await setDocWithRetry(doc(db, "phoneIndex", phoneE164), {
         uid: user.uid,
-        email: emailTechnique,
-        role: "vendeur",
         telephone: phone,
-        telephoneE164: phoneE164,
-        mamboLockPattern: pattern.join("-"),
-        method: "pattern",
-        nomBoutique: form.nomBoutique.trim(),
-        createdAt: serverTimestamp(),
+        role: "vendeur",
+        email: emailTechnique,
+        nomBoutique: form.nomBoutique.trim()
       });
 
       sessionStorage.removeItem("vendeur_signup_draft");
+
+      setLoadingStep("Sécurisation du schéma...");
+      try {
+        await securePattern(pattern, "register");
+      } catch (secErr) {
+        console.warn("securePattern :", secErr.message);
+        toast.warning("Compte créé. Votre schéma sera sécurisé à votre première connexion.");
+      }
 
       setLoadingStep("");
       toast.success(
         legalDocsProvided
           ? "Inscription OK. Compte en attente de validation RCCM par l'administration."
-          : "Inscription réussie ! Votre espace est immédiatement actif."
+          : "Inscription réussie ! Votre boutique est immédiatement active."
       );
       setTimeout(() => navigate("/vendeur-dashboard"), 2200);
     } catch (err) {
@@ -479,15 +466,14 @@ export default function VendeurSignup() {
 
   const isRuralZoneSelected = form.zoneGeographique && form.zoneGeographique !== "Abidjan";
   const proModeActive = isProCat(categorie) && !isRuralZoneSelected;
-  const isImmobilier = catLower.includes("immobilier");
-  const shopNamePlaceholder = isImmobilier ? "Nom de votre agence" : "Nom de la boutique";
 
   return (
     <div className="premium-container">
       <ToastContainer theme="dark" position="top-center" limit={1} />
       <div className="premium-header" style={{ marginBottom: "15px", width: "100%" }}>
         <header className="vendeur-header">
-          <h1>Devenir Vendeur / Partenaire</h1>
+          
+          <h1>Devenir Vendeur</h1>
           <p>Inscription sécurisée MAMBO</p>
         </header>
       </div>
@@ -500,35 +486,23 @@ export default function VendeurSignup() {
       </button>
 
       <div className="vendeur-scroll-box">
+        
+
         <form onSubmit={handleSignup} className="vendeur-form-grid">
           
+          {/* 1. IDENTITÉ (la vérification se fait par le numéro WhatsApp) */}
           <div className="vendeur-full-span">
-            <div className="section-title-premium">1. PIÈCE D'IDENTITÉ (CNI / PASSEPORT)</div>
-            <p className="cni-hint">Joignez votre CNI ou Passeport : extraction automatique et précise du NOM et des PRÉNOMS.</p>
-            
-            <div style={{ display: "flex", justifyContent: "center", marginBottom: "15px" }}>
-              <div style={{ width: "100%", maxWidth: "260px" }}>
-                <UploadCard
-                  id="c"
-                  label="Pièce CNI / Passeport"
-                  icon={<FileCheck size={24} />}
-                  preview={previews.cni}
-                  onChange={(e) => handleFileChange(e, "cni")}
-                />
-              </div>
-            </div>
-
-            {isExtractingId && (
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", marginBottom: "15px", fontSize: "12px", color: "#6366f1", fontWeight: "bold" }}>
-                <Sparkles size={16} className="animate-spin" /> Analyse des données d'identité...
-              </div>
-            )}
-
-            {form.nomComplet && (
-              <div style={{ background: "#f0fdf4", border: "1px solid #10b981", borderRadius: "12px", padding: "10px 14px", textAlign: "center", fontSize: "12px", color: "#065f46", fontWeight: "bold" }}>
-                ✓ NOM-PRENOM extrait : {form.nomComplet}
-              </div>
-            )}
+            <div className="section-title-premium">1. VOTRE IDENTITÉ</div>
+            <FormGroup icon={<User size={18} />}>
+              <input
+                type="text"
+                placeholder="Nom et prénoms"
+                value={form.nomComplet}
+                onChange={(e) => setForm({ ...form, nomComplet: e.target.value.toUpperCase() })}
+                autoComplete="name"
+                required
+              />
+            </FormGroup>
           </div>
 
           <div className="vendeur-full-span">
@@ -556,7 +530,7 @@ export default function VendeurSignup() {
           </div>
 
           <div className="vendeur-column">
-            <div className="section-title-premium">TYPE DE COMMERCE / ACTIVITÉ</div>
+            <div className="section-title-premium">TYPE DE COMMERCE</div>
             <CategorieDynamique
               mode="selection"
               categorie={categorie}
@@ -566,7 +540,7 @@ export default function VendeurSignup() {
               }}
             />
 
-            <div className="section-title-premium">PHOTO / VISUEL DU COMMERCE OU DE L'ACTIVITÉ</div>
+            <div className="section-title-premium">PHOTO DU COMMERCE</div>
             <CategorieDynamique
               mode="photos-only"
               categorie={categorie}
@@ -575,12 +549,12 @@ export default function VendeurSignup() {
               maxPhotos={1}
             />
 
-            <div className="section-title-premium">INFORMATIONS DE VOTRE ESPACE</div>
+            <div className="section-title-premium">INFORMATIONS DE LA BOUTIQUE</div>
 
             <FormGroup icon={<Store size={18} />}>
               <input
                 type="text"
-                placeholder={shopNamePlaceholder}
+                placeholder="Nom de la boutique"
                 value={form.nomBoutique}
                 onChange={(e) =>
                   setForm({ ...form, nomBoutique: e.target.value })
@@ -629,31 +603,24 @@ export default function VendeurSignup() {
 
           <div className="vendeur-column">
             <div className="section-title-premium">DOCUMENTS COMPLÉMENTAIRES</div>
-            
-            {/* Masquage dynamique du QR Code Wave si Immobilier ou Particulier */}
-            <div className="vendeur-grid-uploads" style={{ gridTemplateColumns: isImmobilierOrParticulier ? "1fr" : "repeat(2, 1fr)" }}>
+            <div className="vendeur-grid-uploads">
               <UploadCard
                 id="l"
-                label="Logo (Optionnel)"
+                label="Logo"
                 icon={<ImageIcon />}
                 preview={previews.logo}
                 onChange={(e) => handleFileChange(e, "logo")}
               />
-              {!isImmobilierOrParticulier && (
-                <UploadCard
-                  id="q"
-                  label="Wave QR"
-                  icon={<QrCode color="#1c93e4" />}
-                  preview={previews.waveQr}
-                  onChange={(e) => handleFileChange(e, "waveQr")}
-                />
-              )}
+              <UploadCard
+                id="q"
+                label="Wave QR"
+                icon={<QrCode color="#1c93e4" />}
+                preview={previews.waveQr}
+                onChange={(e) => handleFileChange(e, "waveQr")}
+              />
             </div>
-            
             <p className="cni-hint">
-              {isImmobilierOrParticulier
-                ? "Le logo est optionnel pour votre profil."
-                : "Le logo est optionnel pour l'Immobilier, les Véhicules et les Particuliers. Téléchargez votre QR Code Wave pour les paiements automatiques."}
+              Téléchargez votre QR Code Wave (extraction automatique du lien de paiement en arrière-plan).
             </p>
 
             {proModeActive && (
@@ -662,7 +629,7 @@ export default function VendeurSignup() {
                   DOCUMENT LÉGAL (RCCM - ABIDJAN)
                 </div>
                 <p className="legal-intro">
-                  Téléchargez votre document RCCM : analyse locale des données.
+                  Téléchargez votre document RCCM : Gemini AI lira automatiquement la Raison Sociale et le N° RCCM.
                 </p>
 
                 <div className="vendeur-grid-uploads" style={{ gridTemplateColumns: "1fr", marginTop: "10px" }}>
@@ -677,13 +644,13 @@ export default function VendeurSignup() {
 
                 {isExtractingRccm && (
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", margin: "10px 0", fontSize: "11px", color: "#6366f1", fontWeight: "bold" }}>
-                    <Sparkles size={14} className="animate-spin" /> Analyse du RCCM...
+                    <Sparkles size={14} className="animate-spin" /> Extraction Gemini AI du RCCM...
                   </div>
                 )}
 
                 {extractedRccmInfo.rccmNumber && (
                   <div style={{ background: "#f0fdf4", border: "1px solid #10b981", borderRadius: "12px", padding: "10px 14px", marginTop: "10px", fontSize: "11px", color: "#065f46" }}>
-                    ✨ <strong>Infos extraites :</strong> {extractedRccmInfo.raisonSociale}<br />
+                    ✨ <strong>Raison Sociale :</strong> {extractedRccmInfo.raisonSociale}<br />
                     ✨ <strong>N° RCCM :</strong> {extractedRccmInfo.rccmNumber}
                   </div>
                 )}
@@ -708,10 +675,12 @@ export default function VendeurSignup() {
               </div>
             )}
 
+            <ConsentCheckbox checked={acceptTerms} onChange={setAcceptTerms} role="vendeur" />
+
             <button
               type="submit"
               className="vendeur-btn-main"
-              disabled={loading || pattern.length < 3 || !files.cni || !form.nomComplet}
+              disabled={loading || !acceptTerms || pattern.length < 5 || !form.nomComplet}
             >
               {loading ? (
                 <Loader2 className="animate-spin" size={22} />

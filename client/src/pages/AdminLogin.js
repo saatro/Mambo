@@ -1,72 +1,114 @@
-import { signInWithEmailAndPassword } from "firebase/auth";
-import { 
-  doc, 
-  getDoc, 
-  setDoc 
-} from "firebase/firestore";
-import { useState } from "react";
+import { signInWithEmailAndPassword, signOut } from "firebase/auth";
+import { doc, getDoc } from "firebase/firestore";
+import { useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
 import { auth, db } from "../firebase";
 import { ShieldCheck, Phone, Lock, Loader2, AlertCircle } from "lucide-react";
 import "./AdminLogin.css";
 
+function normalizeDigits(value) {
+  return String(value || "").replace(/\D/g, "");
+}
+
+function toCiLocal10(value) {
+  let digits = normalizeDigits(value);
+  if (digits.startsWith("225") && digits.length === 13) {
+    digits = digits.slice(3);
+  }
+  if (digits.length === 9) {
+    digits = "0" + digits;
+  }
+  return digits;
+}
+
 export default function AdminLogin() {
   const [phoneNumber, setPhoneNumber] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const failedAttemptsRef = useRef(0);
+  const lockoutUntilRef = useRef(0);
   const navigate = useNavigate();
 
   const handleLogin = async (e) => {
     e.preventDefault();
-    
-    const cleanPhone = phoneNumber.trim();
-    const cleanPassword = password.trim();
 
-    if (!cleanPhone || !cleanPassword) {
-      toast.warning("Veuillez remplir tous les champs");
+    const now = Date.now();
+    if (lockoutUntilRef.current > now) {
+      const remainingSec = Math.ceil((lockoutUntilRef.current - now) / 1000);
+      toast.error(`Trop de tentatives. Réessayez dans ${remainingSec}s.`);
+      return;
+    }
+
+    const cleanPhoneRaw = phoneNumber.trim();
+    const cleanPassword = password.trim();
+    const cleanPhoneLocal = toCiLocal10(cleanPhoneRaw);
+
+    if (!cleanPhoneLocal || cleanPhoneLocal.length !== 10 || !cleanPassword) {
+      toast.warning("Veuillez saisir un numéro mobile valide et le code confidentiel.");
+      return;
+    }
+
+    const adminEmail = (process.env.REACT_APP_ADMIN_EMAIL || "").trim();
+    if (!adminEmail) {
+      toast.error("Configuration administrateur manquante (REACT_APP_ADMIN_EMAIL).");
       return;
     }
 
     setLoading(true);
     try {
-      // ✅ STRATÉGIE MASTER : Connexion Auth directe pour contourner les restrictions Firestore
-      const MASTER_ADMIN_EMAIL = "ydouagoury@gmail.com";
-      
-      const userCredential = await signInWithEmailAndPassword(auth, MASTER_ADMIN_EMAIL, cleanPassword);
+      const userCredential = await signInWithEmailAndPassword(
+        auth,
+        adminEmail,
+        cleanPassword
+      );
       const user = userCredential.user;
 
-      // ✅ VÉRIFICATION / CRÉATION DU PROFIL (Maintenant autorisé car connecté)
+      if (!user.emailVerified) {
+        await signOut(auth);
+        throw new Error("Accès refusé : adresse e-mail administrateur non vérifiée.");
+      }
+
+      await user.getIdTokenResult(true);
+
       const adminDocRef = doc(db, "users", user.uid);
       const adminDocSnap = await getDoc(adminDocRef);
 
-      if (adminDocSnap.exists()) {
-        const data = adminDocSnap.data();
-        if (data.phoneNumber !== cleanPhone) {
-          throw new Error("Numéro de téléphone non reconnu pour ce Master");
-        }
-      } else {
-        // Création automatique si le profil est manquant
-        await setDoc(adminDocRef, {
-          uid: user.uid,
-          email: MASTER_ADMIN_EMAIL,
-          phoneNumber: cleanPhone,
-          role: "admin",
-          nom: "Administrateur Master",
-          lastLogin: new Date().toISOString()
-        });
+      const data = adminDocSnap.exists() ? adminDocSnap.data() : null;
+      if (!data || data.role !== "admin") {
+        await signOut(auth);
+        throw new Error("Accès refusé : ce compte n'est pas administrateur.");
       }
 
-      toast.success("Authentification Master réussie");
-      navigate("/admin-home");
+      const storedPhoneLocal = toCiLocal10(data.phoneNumber || data.telephone || "");
+      if (!storedPhoneLocal || storedPhoneLocal !== cleanPhoneLocal) {
+        await signOut(auth);
+        throw new Error("Numéro de téléphone non reconnu pour ce compte Master.");
+      }
 
+      failedAttemptsRef.current = 0;
+      lockoutUntilRef.current = 0;
+      toast.success("Authentification Master réussie");
+      navigate("/admin-home", { replace: true });
     } catch (error) {
-      console.error("Détails Erreur Auth:", error);
-      
-      if (error.code === "auth/invalid-credential" || error.code === "auth/wrong-password") {
-        toast.error("Code confidentiel incorrect");
+      console.error("Détails Erreur Auth:", error?.code || error?.message);
+
+      failedAttemptsRef.current += 1;
+      if (failedAttemptsRef.current >= 5) {
+        lockoutUntilRef.current = Date.now() + 60 * 1000;
+        failedAttemptsRef.current = 0;
+      }
+
+      if (
+        error?.code === "auth/invalid-credential" ||
+        error?.code === "auth/wrong-password" ||
+        error?.code === "auth/user-not-found"
+      ) {
+        toast.error("Identifiants ou code confidentiel incorrects.");
+      } else if (error?.code === "auth/too-many-requests") {
+        toast.error("Trop de tentatives côté Firebase. Réessayez plus tard.");
       } else {
-        toast.error(error.message || "Erreur de connexion au serveur");
+        toast.error(error?.message || "Erreur de connexion au serveur.");
       }
     } finally {
       setLoading(false);
@@ -79,7 +121,7 @@ export default function AdminLogin() {
         <div className="admin-header-badge">
           <ShieldCheck size={36} color="#4F46E5" />
         </div>
-        
+
         <h1 className="admin-title">MAMBO MASTER</h1>
         <p className="admin-subtitle">Accès par Identifiant Mobile</p>
 
@@ -92,6 +134,7 @@ export default function AdminLogin() {
               value={phoneNumber}
               onChange={(e) => setPhoneNumber(e.target.value)}
               className="admin-field"
+              autoComplete="tel"
               required
             />
           </div>
@@ -104,6 +147,7 @@ export default function AdminLogin() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="admin-field"
+              autoComplete="current-password"
               required
             />
           </div>
@@ -124,7 +168,7 @@ export default function AdminLogin() {
           <AlertCircle size={14} />
           <span>Session Master Monitorée • 2026</span>
         </div>
-      </div> 
+      </div>
     </div>
   );
 }

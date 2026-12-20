@@ -12,9 +12,9 @@
   --danger: #ef4444;
   --success: #10b981;
   --warning: #f59e0b;
-  --shadow-sm: 0 2px 4px rgba(0,0,0,0.05);
-  --shadow-md: 0 10px 15px -3px rgba(0,0,0,0.08);
-  --shadow-lg: 0 20px 25px -5px rgba(0,0,0,0.1);
+  --shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 10px 15px -3px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 20px 25px -5px rgba(15, 23, 42, 0.1);
   --radius-lg: 20px;
   --radius-md: 12px;
   --transition-smooth: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
@@ -64,14 +64,13 @@ body {
 
 .vh-header {
   width: 100%;
-  margin: 0 0 28px 0 !important;
-  padding: 18px 16px 14px !important;
-  padding-top: max(18px, env(safe-area-inset-top)) !important;
-  text-align: center;
-  background: #4f0991 !important;
-  color: #ffffff;
-  border-bottom: 5px solid rgba(233, 195, 5, 0.9);
-  border-radius: 0 0 22px 22px !important;
+  margin: 0 0 12px 0 !important;
+  padding: 14px 16px !important;
+  padding-top: max(14px, env(safe-area-inset-top)) !important;
+  background: #ffffff !important;
+  color: var(--text-main);
+  border-bottom: 1px solid #e2e8f0;
+  box-shadow: var(--shadow-sm);
   box-sizing: border-box;
   position: relative;
   z-index: 50;
@@ -121,10 +120,11 @@ body {
 .vh-details {
   display: flex;
   flex-direction: column;
+  text-align: left;
 }
 
 .vh-title {
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 800;
   color: var(--text-main);
   margin: 0;
@@ -133,7 +133,7 @@ body {
 
 .vh-subtitle {
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--primary);
 }
 
@@ -150,7 +150,7 @@ body {
   gap: 6px;
   background: #f3e8ff;
   border: 1px solid #d8b4fe;
-  padding: 4px 8px 4px 10px;
+  padding: 5px 8px 5px 10px;
   border-radius: 20px;
   cursor: pointer;
   transition: var(--transition-smooth);
@@ -222,7 +222,7 @@ body {
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  padding-bottom: 80px;
+  padding-bottom: 88px;
 }
 
 .m-search-container {
@@ -239,6 +239,7 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
+  box-shadow: var(--shadow-sm);
 }
 
 .m-search-bar input {
@@ -247,6 +248,7 @@ body {
   width: 100%;
   font-size: 13px;
   background: transparent;
+  color: var(--text-main);
 }
 
 .m-add-fab {
@@ -261,6 +263,101 @@ body {
   justify-content: center;
   cursor: pointer;
   box-shadow: 0 4px 12px rgba(109, 40, 217, 0.25);
+}
+
+/* ================================
+   ONGLETS & COMMANDES (VENTES)
+   ================================ */
+
+.m-orders-view {
+  padding-top: 10px;
+}
+
+.m-tabs-pills {
+  display: flex;
+  gap: 8px;
+  background: #e2e8f0;
+  padding: 4px;
+  border-radius: 14px;
+  margin: 8px 16px 18px 16px;
+}
+
+.m-tabs-pills button {
+  flex: 1;
+  padding: 10px 14px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: var(--transition-smooth);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.m-tabs-pills button.active {
+  background: var(--white);
+  color: var(--primary);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+
+.m-order-item-container {
+  margin-bottom: 12px;
+  background: var(--white);
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  box-shadow: var(--shadow-sm);
+  transition: var(--transition-smooth);
+  overflow: hidden;
+}
+
+.m-order-item-container:active {
+  transform: scale(0.99);
+}
+
+.m-order-item {
+  padding: 16px;
+  cursor: pointer;
+}
+
+.m-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 700;
+  margin-top: 6px;
+  letter-spacing: 0.01em;
+}
+
+.m-status-badge.warning {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fde68a;
+}
+
+.m-status-badge.info {
+  background: #e0e7ff;
+  color: #4338ca;
+  border: 1px solid #c7d2fe;
+}
+
+.m-status-badge.success {
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #bbf7d0;
+}
+
+.m-status-badge.danger {
+  background: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
 }
 
 /* ================================
@@ -335,6 +432,15 @@ body {
   align-items: center;
   border-bottom: 1px solid #e2e8f0;
   background: var(--white);
+}
+
+.m-modal-header button:first-child {
+  background: none;
+  border: none;
+  color: var(--text-main);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
 }
 
 .m-save-btn {

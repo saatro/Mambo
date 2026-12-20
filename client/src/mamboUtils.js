@@ -7,6 +7,7 @@ import {
   setPersistence,
   browserLocalPersistence,
   signOut,
+  signInWithCustomToken,
 } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 // Import de votre utilitaire Cloudinary
@@ -29,6 +30,9 @@ export const MAMBO_DOMAINS = {
 //  LOGIQUE DU PATTERN LOCK (SCHÉMA)
 // ═══════════════════════════════════════════════
 
+// ⚠️ DÉPRÉCIÉ : ce calcul est devinable (aucun secret). Il ne sert plus qu'à créer le compte
+// Firebase au moment de l'inscription ; le serveur le remplace aussitôt par un mot de passe
+// aléatoire (voir securePattern). La connexion passe par patternLogin().
 export const generatePatternPassword = (pattern, phone) => {
   if (!pattern || pattern.length < 3) return null;
   
@@ -36,6 +40,74 @@ export const generatePatternPassword = (pattern, phone) => {
   const patternString = pattern.join("");
   
   return `MB_${patternString}_${clean.slice(-3)}`;
+};
+
+// ═══════════════════════════════════════════════
+//  CONNEXION PAR SCHÉMA VÉRIFIÉE PAR LE SERVEUR
+// ═══════════════════════════════════════════════
+
+const AUTH_API_BASE = () =>
+  (process.env.REACT_APP_BOT_API_URL || process.env.REACT_APP_API_URL || "").replace(/\/+$/, "");
+
+const authError = (code, message, extra = {}) => Object.assign(new Error(message), { code, ...extra });
+
+const callAuthApi = async (path, body, idToken) => {
+  let res;
+  try {
+    res = await fetch(`${AUTH_API_BASE()}${path}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+  } catch (_) {
+    throw authError("auth/network-request-failed", "Erreur réseau. Vérifiez votre connexion.");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (res.ok) return data;
+  if (res.status === 401) throw authError("auth/invalid-credential", "Schéma ou numéro incorrect.");
+  if (res.status === 429) {
+    const retryAfterSec = data.retryAfterSec || 60;
+    const mins = Math.max(1, Math.ceil(retryAfterSec / 60));
+    throw authError(
+      "auth/too-many-requests",
+      `Trop de tentatives. Réessayez dans ${mins} minute${mins > 1 ? "s" : ""}.`,
+      { retryAfterSec }
+    );
+  }
+  if (res.status === 403) {
+    throw authError("mambo/account-disabled", "Compte désactivé. Contactez l'assistance.");
+  }
+  if (res.status === 400) throw authError("mambo/bad-request", "Numéro ou schéma invalide.");
+  throw authError("mambo/unavailable", "Service momentanément indisponible. Réessayez dans un instant.");
+};
+
+/**
+ * Connexion par numéro + schéma. Le serveur vérifie le schéma (limite de tentatives,
+ * blocage progressif) puis renvoie un jeton Firebase.
+ * @returns {Promise<import("firebase/auth").UserCredential>}
+ */
+export const patternLogin = async (phone, pattern) => {
+  const data = await callAuthApi("/api/auth/pattern-login", { phone: cleanPhone(phone), pattern });
+  await setPersistence(auth, browserLocalPersistence);
+  return signInWithCustomToken(auth, data.token);
+};
+
+/**
+ * À appeler UNE FOIS l'inscription terminée (utilisateur connecté) : le serveur enregistre
+ * le schéma (hash) et remplace le mot de passe Firebase par un mot de passe aléatoire.
+ * purpose : "register" (nouveau compte, 5 points min) ou "sync" (compte existant).
+ */
+export const securePattern = async (pattern, purpose = "register") => {
+  const user = auth.currentUser;
+  if (!user) throw authError("auth/no-current-user", "Session expirée. Reconnectez-vous.");
+  const idToken = await user.getIdToken();
+  const data = await callAuthApi("/api/auth/pattern-secure", { pattern, purpose }, idToken);
+  // Le changement de mot de passe invalide l'ancienne session : on ouvre une session neuve.
+  await signInWithCustomToken(auth, data.token);
+  return true;
 };
 
 // ═══════════════════════════════════════════════
@@ -71,6 +143,10 @@ export const authErrorMessage = (code = "") => {
     "auth/user-not-found":         "Aucun compte trouvé pour ce numéro.",
     "auth/too-many-requests":      "Trop de tentatives. Réessayez plus tard.",
     "auth/network-request-failed": "Erreur réseau. Vérifiez votre connexion.",
+    "auth/invalid-credential":     "Schéma ou numéro incorrect.",
+    "mambo/account-disabled":      "Compte désactivé. Contactez l'assistance.",
+    "mambo/unavailable":           "Service momentanément indisponible. Réessayez.",
+    "mambo/bad-request":           "Numéro ou schéma invalide.",
   };
   return map[code] || "Erreur de connexion. Vérifiez vos informations.";
 };

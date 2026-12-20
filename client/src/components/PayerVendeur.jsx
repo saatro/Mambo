@@ -12,8 +12,13 @@ import {
   Package,
   AlertTriangle,
   QrCode,
+  CreditCard,
 } from "lucide-react";
 import { auth, db } from "../firebase";
+
+const API_BASE_URL = (
+  process.env.REACT_APP_API_URL || "https://mambo-livraison-service-web.onrender.com"
+).replace(/\/+$/, "");
 
 const ASSISTANCE_PHONE = "2250778073456";
 
@@ -39,21 +44,37 @@ function buildWaveMerchantUrl(waveRaw) {
   let s = normalizeWaveValue(waveRaw);
   if (!s) return null;
 
-  // Si c'est une image (ex: Cloudinary), ce n'est pas un lien Web clickable
   if (isImageUrl(s)) return null;
 
-  // 1. Si c'est une URL pay.wave.com (avec ou sans paramètres supplémentaires)
   if (s.includes("pay.wave.com/m/")) {
-    let cleanUrl = s.startsWith("http") ? s : `https://${s}`;
-    return cleanUrl;
+    return s.startsWith("http") ? s : `https://${s}`;
   }
 
-  // 2. Si c'est un ID marchand brut (ex: M_ci_fAQd8MgriWne)
   if (s.toLowerCase().startsWith("m_")) {
     return `https://pay.wave.com/m/${s}/c/ci/`;
   }
 
   return null;
+}
+
+function extractCheckoutUrl(payload) {
+  if (!payload || typeof payload !== "object") return null;
+  const candidates = [
+    payload.checkout_url,
+    payload.checkoutUrl,
+    payload.payment_url,
+    payload.paymentUrl,
+    payload.authorization_url,
+    payload.url,
+    payload.data?.checkout_url,
+    payload.data?.checkoutUrl,
+    payload.data?.payment_url,
+    payload.data?.paymentUrl,
+    payload.data?.authorization_url,
+    payload.data?.url,
+  ];
+  const found = candidates.find((u) => typeof u === "string" && /^https?:\/\//i.test(u.trim()));
+  return found ? found.trim() : null;
 }
 
 export default function PayerVendeur() {
@@ -63,6 +84,7 @@ export default function PayerVendeur() {
   const [error, setError] = useState("");
   const [showQrModal, setShowQrModal] = useState(false);
   const [payMessage, setPayMessage] = useState(null);
+  const [isPayingSasPay, setIsPayingSasPay] = useState(false);
   const [info, setInfo] = useState({
     clientName: "",
     clientPhone: "",
@@ -103,7 +125,6 @@ export default function PayerVendeur() {
         let articleImage = null;
         let vendeurUid = vendeurIdParam || null;
 
-        // 1. Récupération via la commande (orders)
         if (orderId) {
           let orderSnap = await getDoc(doc(db, "orders", orderId));
 
@@ -148,7 +169,6 @@ export default function PayerVendeur() {
           }
         }
 
-        // 2. Récupération via la course (courses)
         if (courseId || resolvedOrderId) {
           const targetCourseId = courseId || resolvedOrderId;
           let courseSnap = await getDoc(doc(db, "courses", targetCourseId));
@@ -174,7 +194,6 @@ export default function PayerVendeur() {
           }
         }
 
-        // 3. Extraction de l'utilisateur Vendeur
         if (vendeurUid) {
           const vSnap = await getDoc(doc(db, "users", vendeurUid));
           if (vSnap.exists()) {
@@ -182,7 +201,6 @@ export default function PayerVendeur() {
             vendeurName = vd.nomComplet || vd.nomBoutique || vd.enseigne || vd.nom || vendeurName;
             waveQrURL = vd.waveQrURL || null;
 
-            // Priorité absolue aux liens nettoyés Marchand de Firestore
             const possibleLink = vd.waveMerchantUrl || vd.waveMerchant || vd.waveLink;
             if (possibleLink && possibleLink.trim() !== "") {
               waveRaw = possibleLink.trim();
@@ -192,7 +210,6 @@ export default function PayerVendeur() {
           }
         }
 
-        // Téléphone client depuis le profil connecté si manquant
         if (!clientPhone && auth.currentUser) {
           try {
             const uSnap = await getDoc(doc(db, "users", auth.currentUser.uid));
@@ -241,7 +258,6 @@ export default function PayerVendeur() {
     };
   }, [orderId, courseId, vendeurIdParam, waveParam]);
 
-  // Écoute validation automatique (paye_ia_valide / payment_validated)
   useEffect(() => {
     if (!info.orderId) return;
 
@@ -263,6 +279,68 @@ export default function PayerVendeur() {
 
     return () => unsub();
   }, [info.orderId, navigate]);
+
+  const handlePayWithSasPay = async () => {
+    const amountToPay = Number(info.totalAmount || 0);
+    if (!amountToPay || amountToPay <= 0) {
+      setPayMessage({ type: "error", text: "Montant à payer invalide." });
+      return;
+    }
+
+    setIsPayingSasPay(true);
+    setPayMessage({ type: "info", text: "Initialisation du paiement SasPay…" });
+
+    try {
+      const currentUser = auth.currentUser;
+      const headers = { "Content-Type": "application/json" };
+      if (currentUser) {
+        const idToken = await currentUser.getIdToken();
+        headers.Authorization = `Bearer ${idToken}`;
+      }
+
+      const res = await fetch(`${API_BASE_URL}/api/payments/saspay/init`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          orderId: info.orderId || orderId || null,
+          courseId: courseId || null,
+          amount: amountToPay,
+          phone: info.clientPhone || currentUser?.phoneNumber || undefined,
+          customerName: info.clientName || currentUser?.displayName || "Client Mambo",
+          purpose: "vendor_order",
+        }),
+      });
+
+      const payload = await res.json();
+      if (!res.ok || payload?.success === false) {
+        throw new Error(
+          typeof payload?.error === "string"
+            ? payload.error
+            : "Impossible d'initialiser le paiement SasPay."
+        );
+      }
+
+      const checkoutUrl = extractCheckoutUrl(payload);
+      if (checkoutUrl) {
+        window.open(checkoutUrl, "_blank", "noopener,noreferrer");
+      }
+
+      setPayMessage({
+        type: "info",
+        text: checkoutUrl
+          ? "Page SasPay ouverte. Finalisez le paiement, la validation est automatique."
+          : "Demande SasPay envoyée. En attente de confirmation du paiement.",
+      });
+    } catch (e) {
+      console.error(e);
+      setPayMessage({
+        type: "error",
+        text: e.message || "Erreur lors de l'initialisation SasPay.",
+      });
+    } finally {
+      setIsPayingSasPay(false);
+    }
+  };
 
   const openWave = () => {
     if (!info.waveUrl) return;
@@ -382,8 +460,28 @@ export default function PayerVendeur() {
                 </div>
               )}
 
+              <button
+                type="button"
+                onClick={handlePayWithSasPay}
+                disabled={isPayingSasPay || !info.totalAmount}
+                className="w-full py-4 mb-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-black text-sm uppercase shadow-lg shadow-indigo-900/20 flex items-center justify-center gap-2 active:scale-[0.98] transition"
+              >
+                {isPayingSasPay ? (
+                  <Loader2 size={20} className="animate-spin" />
+                ) : (
+                  <CreditCard size={20} />
+                )}
+                <span>
+                  {isPayingSasPay
+                    ? "Initialisation SasPay…"
+                    : `Payer ${info.totalAmount} F CFA avec SasPay`}
+                </span>
+                <ExternalLink size={16} />
+              </button>
+
               {info.waveUrl ? (
                 <button
+                  type="button"
                   onClick={openWave}
                   className="w-full py-4 mb-3 rounded-2xl bg-sky-600 hover:bg-sky-500 text-white font-black text-sm uppercase shadow-lg shadow-sky-900/20 flex items-center justify-center gap-2 active:scale-[0.98] transition"
                 >
@@ -400,6 +498,7 @@ export default function PayerVendeur() {
 
               {info.waveQrURL && (
                 <button
+                  type="button"
                   onClick={() => setShowQrModal(true)}
                   className="w-full py-3.5 mb-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs uppercase shadow-md flex items-center justify-center gap-2 transition"
                 >
@@ -409,6 +508,7 @@ export default function PayerVendeur() {
               )}
 
               <button
+                type="button"
                 onClick={contactAssistance}
                 className="flex items-center justify-center w-full gap-2 py-3 text-xs font-bold uppercase transition rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700"
               >
@@ -433,6 +533,7 @@ export default function PayerVendeur() {
               />
             </div>
             <button
+              type="button"
               onClick={() => setShowQrModal(false)}
               className="w-full py-3 text-xs font-bold text-white uppercase transition shadow rounded-xl bg-slate-900 hover:bg-slate-800"
             >

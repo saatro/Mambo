@@ -51,7 +51,7 @@ export default function VendeurHeader({ user, pendingCount = 0, onProfileClick, 
             }}></span>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column' }}>
-            <h2 style={{ fontSize: '15px', fontWeight: '800', color: '#0f172a', margin: 0, lineHeight: 1.2 }}>{boutiqueNom}</h2>
+            <h2 style={{ fontSize: '10px', fontWeight: '700', color: '#0f172a', margin: 0, lineHeight: 1.2 }}>{boutiqueNom}</h2>
             <span style={{ fontSize: '10px', fontWeight: '600', color: '#6d28d9' }}>Vendeur Vérifié</span>
           </div>
         </div>
@@ -72,7 +72,7 @@ export default function VendeurHeader({ user, pendingCount = 0, onProfileClick, 
               cursor: 'pointer',
             }}
           >
-            <Coins size={15} style={{ color: '#6d28d9' }} />
+            <Coins size={13} style={{ color: '#6d28d9' }} />
             <span style={{ fontSize: '12px', fontWeight: '800', color: '#6d28d9' }}>{soldeJetons.toLocaleString()}</span>
             <button type="button" title="Recharger avec Wave" style={{
               background: '#6d28d9',

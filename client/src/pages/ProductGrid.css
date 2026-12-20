@@ -3,7 +3,7 @@
   display: flex;
   flex-direction: column;
   gap: 13px;
-  padding: 8px 10px 21px;
+  padding: 5px 8px 21px;
   max-width: 1400px;
   margin: 0 auto;
   width: 100%;
@@ -21,7 +21,7 @@
 /* Mode filtre unique */
 .product-grid-flat {
   gap: 0;
-  padding: 8px 10px 21px;
+  padding: 5px 8px 21px;
 }
 
 /* ─── SECTION CATÉGORIE / LIGNE ────────────────────────────────────────────── */
@@ -46,8 +46,8 @@
 }
 
 .vendor-section-title {
-  font-size: 0.95rem;
-  font-weight: 800;
+  font-size: 0.75rem;
+  font-weight: 600;
   color: #1e293b;
   display: flex;
   align-items: center;
@@ -69,8 +69,8 @@
 }
 
 .category-row-hint {
-  font-size: 10px;
-  font-weight: 700;
+  font-size: 9px;
+  font-weight: 600;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -259,8 +259,8 @@
 
 .current-price {
   font-size: 1.05rem;
-  font-weight: 800;
-  color: #1e293b;
+  font-weight: 700;
+  color: #424242;
 }
 
 .current-price small {

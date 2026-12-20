@@ -92,10 +92,13 @@ const STATUS_META = {
   achats_termines: { label: "Att. livreur moto", color: "bg-green-50 text-green-600 border-green-200" },
 };
 
+const COMMISSION_SOLDE_RATE = Number(process.env.REACT_APP_COMMISSION_SOLDE_RATE) || 0.13;
+const COMMISSION_JETONS_RATE = Number(process.env.REACT_APP_COMMISSION_JETONS_RATE) || 0.17;
+
 const canCoverCommission = (driver, amount) => {
   const price = Number(amount || 0);
-  const commSolde = price * 0.13;
-  const commJetons = price * 0.17;
+  const commSolde = price * COMMISSION_SOLDE_RATE;
+  const commJetons = price * COMMISSION_JETONS_RATE;
   const solde = Number(driver?.solde || 0);
   const jetons = Number(driver?.jetons || 0);
   return solde >= commSolde || jetons >= commJetons;

@@ -1,3 +1,7 @@
+import { Capacitor } from "@capacitor/core";
+import { LocalNotifications } from "@capacitor/local-notifications";
+import { PushNotifications } from "@capacitor/push-notifications";
+import { StatusBar, Style } from "@capacitor/status-bar";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { collection, doc, onSnapshot, query, serverTimestamp, updateDoc, where } from "firebase/firestore";
 import { getToken } from "firebase/messaging";
@@ -35,6 +39,7 @@ import GpsDiagnostic from "./pages/GpsDiagnostic";
 import HistoriqueGains from "./pages/HistoriqueGains";
 import ImmobilierPage from "./pages/ImmobilierPage";
 import InscriptionLivreurSecteurs from "./pages/InscriptionLivreurSecteurs";
+import LegalPage from "./pages/LegalPages";
 import LivreurExterne from "./pages/LivreurHome";
 import LoginClient from "./pages/LoginClient";
 import LoginCoursier from "./pages/LoginCoursier";
@@ -51,6 +56,7 @@ import PayerCommission from "./pages/PayerCommission";
 
 import PrintableQrPage from "./pages/PrintableQrPage";
 import ProfilLivreur from "./pages/ProfilLivreur";
+import ReservationMemni from "./pages/ReservationMemni";
 import RestoPage from "./pages/RestoPage";
 import Sante from "./pages/Sante";
 import FastFoodPage from "./pages/FastFoodPage";
@@ -66,11 +72,11 @@ import VendeurSignup from "./pages/VendeurSignup";
 import Dedomagement from "./pages/Dedomagement";
 import Negociation from "./pages/Negociation";
 
-import PayerVendeur from './components/PayerVendeur';
-import ClientInbox from './components/ClientInbox';
-import LivreurInbox from './components/LivreurInbox';
-import VendeurInbox from './components/VendeurInbox';
-import AdminInbox from './components/AdminInbox';
+import PayerVendeur from "./components/PayerVendeur";
+import ClientInbox from "./components/ClientInbox";
+import LivreurInbox from "./components/LivreurInbox";
+import VendeurInbox from "./components/VendeurInbox";
+import AdminInbox from "./components/AdminInbox";
 
 const EXTERNAL_ROLES = ["livreur-externe"];
 
@@ -80,8 +86,88 @@ export default function App() {
   const [userZone, setUserZone] = useState("");
   const [loading, setLoading] = useState(true);
 
+  // Configuration native StatusBar (évite le chevauchement de la barre système sur le logo Mambo)
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    const configureStatusBar = async () => {
+      try {
+        await StatusBar.setOverlaysWebView({ overlay: false });
+        await StatusBar.setBackgroundColor({ color: "#FFFFFF" });
+        await StatusBar.setStyle({ style: Style.Light });
+      } catch (err) {
+        console.warn("⚠️ StatusBar non configurée:", err);
+      }
+    };
+
+    configureStatusBar();
+  }, []);
+
   const setupNotifications = useCallback(async (userId) => {
-    if (!userId || !messaging) return;
+    if (!userId) return;
+
+    // Cas 1 : Application native Android (Capacitor)
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const localPerm = await LocalNotifications.checkPermissions();
+        if (localPerm.display !== "granted") {
+          await LocalNotifications.requestPermissions();
+        }
+      } catch (err) {
+        console.warn("⚠️ Permission notifications locales refusée/indisponible:", err);
+      }
+
+      try {
+        let permStatus = await PushNotifications.checkPermissions();
+        if (permStatus.receive === "prompt") {
+          permStatus = await PushNotifications.requestPermissions();
+        }
+        if (permStatus.receive !== "granted") return;
+
+        await PushNotifications.removeAllListeners();
+
+        PushNotifications.addListener("registration", async (token) => {
+          if (token?.value) {
+            await updateDoc(doc(db, "users", userId), {
+              fcmToken: token.value,
+              nativePlatform: Capacitor.getPlatform(),
+              notificationsEnabled: true,
+              lastTokenUpdate: serverTimestamp(),
+            }).catch(() => {});
+          }
+        });
+
+        PushNotifications.addListener("registrationError", (error) => {
+          console.warn("⚠️ Erreur enregistrement Push natif:", error);
+        });
+
+        PushNotifications.addListener("pushNotificationReceived", async (notification) => {
+          // Affiche une notification locale visible si l'app est ouverte au premier plan
+          try {
+            await LocalNotifications.schedule({
+              notifications: [
+                {
+                  title: notification.title || "Mambo",
+                  body: notification.body || "Nouvelle mise à jour sur votre commande",
+                  id: Math.floor(Math.random() * 100000),
+                  extra: notification.data || {},
+                },
+              ],
+            });
+          } catch {
+            // Ignorer si la planification locale échoue
+          }
+        });
+
+        await PushNotifications.register();
+      } catch (err) {
+        console.warn("⚠️ PushNotifications natif non configuré:", err);
+      }
+      return;
+    }
+
+    // Cas 2 : Navigateur Web classique
+    if (!messaging) return;
     try {
       const permission = await Notification.requestPermission();
       if (permission !== "granted") return;
@@ -102,10 +188,12 @@ export default function App() {
     }
   }, []);
 
-  // Gestion dynamique des badges de l'application sur l'écran d'accueil
+  // Gestion dynamique des badges de l'application sur l'écran d'accueil (Web uniquement)
   useEffect(() => {
+    if (Capacitor.isNativePlatform()) return;
+
     if (!user) {
-      if ('clearAppBadge' in navigator) {
+      if ("clearAppBadge" in navigator) {
         navigator.clearAppBadge().catch(() => {});
       }
       return;
@@ -120,7 +208,7 @@ export default function App() {
     const unsubscribeBadge = onSnapshot(q, (snapshot) => {
       const unreadCount = snapshot.size;
 
-      if ('setAppBadge' in navigator) {
+      if ("setAppBadge" in navigator) {
         if (unreadCount > 0) {
           navigator.setAppBadge(unreadCount).catch((err) => {
             console.warn("Erreur mise à jour badge:", err);
@@ -197,7 +285,7 @@ export default function App() {
 
   const rootRedirect = () => {
     if (!user) return <Navigate to="/acces" replace />;
-    
+
     const currentRole = (role || "").toLowerCase().trim();
 
     if (currentRole === "admin") return <Navigate to="/admin-home" replace />;
@@ -216,12 +304,14 @@ export default function App() {
   if (loading || role === "loading") {
     return (
       <div className="fixed inset-0 z-[3000] flex flex-col items-center justify-center bg-white/90 backdrop-blur-sm transition-all duration-300">
-        <div className="loader" style={{ position: 'relative', width: '100px', height: '100px' }}>
+        <div className="loader" style={{ position: "relative", width: "100px", height: "100px" }}>
           <div className="item1"></div>
           <div className="item2"></div>
           <div className="item3"></div>
         </div>
-        <p className="mt-16 text-xs font-bold tracking-widest uppercase text-slate-500">Chargement de votre session...</p>
+        <p className="mt-16 text-xs font-bold tracking-widest uppercase text-slate-500">
+          Chargement de votre session...
+        </p>
       </div>
     );
   }
@@ -263,29 +353,42 @@ export default function App() {
             }
           />
 
-          <Route 
-            path="/marketplace" 
+          <Route
+            path="/reservation-memni"
             element={
-              <ProtectedRoute 
-                allow={["client", "livreur", "livreur-externe", "admin", "vendeur", "guest"]} 
-                userRole={role} 
+              <ProtectedRoute
+                allow={["client", "admin", "vendeur", "coursier", "guest"]}
+                userRole={role}
                 userZone={userZone}
               >
-                <MarketplaceFull />
+                <ReservationMemni />
               </ProtectedRoute>
-            } 
+            }
           />
-          <Route 
-            path="/marketplace-full" 
+
+          <Route
+            path="/marketplace"
             element={
-              <ProtectedRoute 
-                allow={["client", "livreur", "livreur-externe", "admin", "vendeur", "guest"]} 
-                userRole={role} 
+              <ProtectedRoute
+                allow={["client", "livreur", "livreur-externe", "admin", "vendeur", "guest"]}
+                userRole={role}
                 userZone={userZone}
               >
                 <MarketplaceFull />
               </ProtectedRoute>
-            } 
+            }
+          />
+          <Route
+            path="/marketplace-full"
+            element={
+              <ProtectedRoute
+                allow={["client", "livreur", "livreur-externe", "admin", "vendeur", "guest"]}
+                userRole={role}
+                userZone={userZone}
+              >
+                <MarketplaceFull />
+              </ProtectedRoute>
+            }
           />
 
           <Route path="/product/:id" element={<ProductDetails />} />
@@ -370,7 +473,6 @@ export default function App() {
             }
           />
 
-          
           <Route path="/privacy-policy" element={<PrivacyPolicy />} />
 
           {/* Confirmations & Suivi */}
@@ -537,35 +639,42 @@ export default function App() {
               </ProtectedRoute>
             }
           />
-          
+
           {/* Messageries */}
-          <Route 
-            path="/admin/inbox" 
+          <Route
+            path="/admin/inbox"
             element={
               <ProtectedRoute allow={["admin"]} userRole={role} userZone={userZone}>
                 <AdminInbox />
               </ProtectedRoute>
-            } 
+            }
           />
 
           {/* Paiement Vendeur */}
           <Route path="/payer-vendeur" element={<PayerVendeur />} />
           <Route path="/payer-vendeur/:vendeurId" element={<PayerVendeur />} />
 
-          <Route 
-            path="/client/boite-de-reception" 
+          <Route
+            path="/client/boite-de-reception"
             element={
-              <ProtectedRoute 
-                allow={["client", "admin", "vendeur", "coursier", "guest"]} 
-                userRole={role} 
+              <ProtectedRoute
+                allow={["client", "admin", "vendeur", "coursier", "guest"]}
+                userRole={role}
                 userZone={userZone}
               >
                 <ClientInbox />
               </ProtectedRoute>
-            } 
+            }
           />
           <Route path="/livreur/inbox" element={<LivreurInbox currentUser={user} />} />
           <Route path="/vendeur/inbox" element={<VendeurInbox currentUser={user} />} />
+
+          <Route path="/cgu" element={<LegalPage docKey="terms" />} />
+          <Route path="/confidentialite" element={<LegalPage docKey="privacy" />} />
+          <Route path="/annulation-remboursement" element={<LegalPage docKey="refunds" />} />
+          <Route path="/conditions-livreur" element={<LegalPage docKey="courier" />} />
+          <Route path="/conditions-vendeur" element={<LegalPage docKey="seller" />} />
+          <Route path="/mentions-legales" element={<LegalPage docKey="notice" />} />
 
           {/* Outils */}
           <Route path="/cgu-modal" element={<CGUModal />} />

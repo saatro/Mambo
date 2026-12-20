@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Mambo</string>
+    <string name="title_activity_main">Mambo</string>
+    <string name="package_name">com.mambo.livraison</string>
+    <string name="custom_url_scheme">com.mambo.livraison</string>
+</resources>

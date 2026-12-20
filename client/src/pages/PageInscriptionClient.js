@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { auth, db } from "../firebase";
 import { createUserWithEmailAndPassword, updateProfile } from "firebase/auth";
+import ConsentCheckbox from "../components/ConsentCheckbox";
+import { TERMS_VERSION } from "../legal/legalConfig";
 import {
   doc,
   setDoc,
@@ -18,12 +20,12 @@ import {
   Loader2,
   Lock,
   ArrowLeft,
-  User,
 } from "lucide-react";
 import {
   cleanPhone,
   authErrorMessage,
   generatePatternPassword,
+  securePattern,
 } from "../mamboUtils";
 import "react-toastify/dist/ReactToastify.css";
 import "./PageInscriptionClient.css";
@@ -71,6 +73,7 @@ export default function PageInscriptionClient() {
   const [telephone, setTelephone] = useState("");
   const [pattern, setPattern] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [acceptTerms, setAcceptTerms] = useState(false);
   const [loadingStep, setLoadingStep] = useState("");
 
   useEffect(() => {
@@ -87,15 +90,17 @@ export default function PageInscriptionClient() {
       );
     }
     const phoneE164 = "225" + phoneLocal;
-    const patternString = pattern.join("-");
 
     const cleanNom = nomComplet.trim().toUpperCase();
 
     if (!cleanNom || cleanNom.length < 3) {
       return toast.error("Veuillez renseigner votre nom complet.");
     }
-    if (!isGoogleAuth && pattern.length < 3) {
-      return toast.error("Schéma de sécurité trop court (3 points min).");
+    if (!isGoogleAuth && pattern.length < 5) {
+      return toast.error("Schéma de sécurité trop court (5 points minimum).");
+    }
+    if (!acceptTerms) {
+      return toast.error("Vous devez accepter les conditions d'utilisation et la politique de confidentialité.");
     }
 
     setLoading(true);
@@ -155,13 +160,12 @@ export default function PageInscriptionClient() {
         email: technicalEmail,
         technicalEmail,
         photoURL: "",
-        cniURL: "",
         contactSaved: false,
         method: isGoogleAuth ? "google" : "pattern",
-        mamboLockPattern: isGoogleAuth ? "" : patternString,
-        isCertified: false,
         isActive: true,
         solde: 0,
+        termsVersion: TERMS_VERSION,
+        termsAcceptedAt: serverTimestamp(),
         createdAt: serverTimestamp(),
       };
 
@@ -173,10 +177,19 @@ export default function PageInscriptionClient() {
         role: "client",
         telephone: phoneLocal,
         telephoneE164: phoneE164,
-        mamboLockPattern: isGoogleAuth ? "" : patternString,
         method: isGoogleAuth ? "google" : "pattern",
         createdAt: serverTimestamp(),
       });
+
+      if (!isGoogleAuth) {
+        setLoadingStep("Sécurisation du schéma...");
+        try {
+          await securePattern(pattern, "register");
+        } catch (secErr) {
+          console.warn("securePattern :", secErr.message);
+          toast.warning("Compte créé. Votre schéma sera sécurisé à votre première connexion.");
+        }
+      }
 
       setLoadingStep("");
       toast.success("Votre compte client a été créé avec succès !");
@@ -207,20 +220,17 @@ export default function PageInscriptionClient() {
         <p>Inscription Client Partenaire</p>
       </div>
       <div className="card-header">
-        <span style={{fontSize:'12px', fontWeight:'bold'}}>IDENTITÉ</span>
-      </div>
+          <span style={{fontSize:'12px', fontWeight:'bold'}}>IDENTITÉ</span></div>
 
       <div className="premium-scroll-zone">
         <form onSubmit={handleRegister} className="auth-form">
-          
-          {/* SAISIE DIRECTE DU NOM ET PRÉNOMS */}
           <div className="input-field">
-            <User size={18} className="icon" />
             <input
               type="text"
               placeholder="NOM ET PRÉNOMS"
               value={nomComplet}
               onChange={(e) => setNomComplet(e.target.value.toUpperCase())}
+              autoComplete="name"
               required
             />
           </div>
@@ -251,7 +261,7 @@ export default function PageInscriptionClient() {
                 <MamboLock
                   onChange={(val) => setPattern(val)}
                   loading={loading}
-                  size={210}
+                  size={180}
                 />
               </div>
             </div>
@@ -280,13 +290,16 @@ export default function PageInscriptionClient() {
             </div>
           )}
 
+          <ConsentCheckbox checked={acceptTerms} onChange={setAcceptTerms} role="client" />
+
           <button
             type="submit"
             className="login-btn"
             disabled={
               loading ||
+              !acceptTerms ||
               !nomComplet ||
-              (!isGoogleAuth && pattern.length < 3)
+              (!isGoogleAuth && pattern.length < 5)
             }
             style={
               loading || !nomComplet

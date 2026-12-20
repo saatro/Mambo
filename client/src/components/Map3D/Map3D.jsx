@@ -4,7 +4,7 @@ import "./Map3D.css";
 
 const MapLibreInner = lazy(() => import("./MapLibreInner"));
 
-export default function Map3D(props) {
+export default function Map3D({ pitch = 48, ...props }) {
   return (
     <div className="map-3d-wrapper">
       <Suspense
@@ -15,7 +15,7 @@ export default function Map3D(props) {
           </div>
         }
       >
-        <MapLibreInner {...props} />
+        <MapLibreInner pitch={pitch} {...props} />
       </Suspense>
     </div>
   );

@@ -1,13 +1,14 @@
 import React, { useState, useEffect } from "react";
 import { createUserWithEmailAndPassword } from "firebase/auth";
+import ConsentCheckbox from "../components/ConsentCheckbox";
+import { TERMS_VERSION } from "../legal/legalConfig";
 import { auth, db } from "../firebase";
 import { doc, setDoc, serverTimestamp, collection, query, where, getDocs } from "firebase/firestore";
 import { useNavigate } from "react-router-dom";
-import { Camera, FileText, Loader2, ArrowLeft, Lock, ShoppingBag, CheckCircle, AlertCircle, Edit3 } from "lucide-react";
+import { Camera, Loader2, ArrowLeft, Lock, ShoppingBag } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
-import { createWorker } from 'tesseract.js';
 import MamboLock from "../components/MamboLock";
-import { cleanPhone, generatePatternPassword } from "../mamboUtils";
+import { cleanPhone, generatePatternPassword, securePattern } from "../mamboUtils";
 import "react-toastify/dist/ReactToastify.css";
 import "./PageInscriptionCoursier.css";
 
@@ -38,70 +39,6 @@ const SUPERMARCHES = [
 
 const CLOUDINARY_PRESET = "mambo_upload";
 const CLOUDINARY_CLOUD = "dh157ll3x";
-
-// Extraction robuste par libellés et heuristique de secours pour CNI ivoirienne
-const extractNomPrenomFromCNI = (text) => {
-  if (!text) return "";
-  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-  
-  let nom = "";
-  let prenom = "";
-
-  for (let i = 0; i < lines.length; i++) {
-    const lineUpper = lines[i].toUpperCase();
-
-    if ((lineUpper.includes("NOM") && !lineUpper.includes("PRENOM") && !lineUpper.includes("PRÉNOM")) || lineUpper === "NOM") {
-      if (i + 1 < lines.length) {
-        const nextLine = lines[i + 1].replace(/[^A-ZÀ-ÿ\s'-]/g, "").trim();
-        if (nextLine.length > 1) nom = nextLine;
-      }
-    }
-
-    if (lineUpper.includes("PRENOM") || lineUpper.includes("PRÉNOM")) {
-      if (i + 1 < lines.length) {
-        const nextLine = lines[i + 1].replace(/[^A-ZÀ-ÿ\s'-]/g, "").trim();
-        if (nextLine.length > 1) prenom = nextLine;
-      }
-    }
-  }
-
-  // Fallback heuristique si les libellés exacts échouent
-  if (!nom || !prenom) {
-    const stopWords = [
-      "REPUBLIQUE", "COTE", "IVOIRE", "CARTE", "NATIONALE", "DIDENTITE", "IDENTITE",
-      "MINISTERE", "VALABLE", "EXPIRATION", "DELIVRANCE", "DELIVRE", "NE", "NEE",
-      "SEXE", "TAILLE", "PASSEPORT", "GIR", "NUMERO", "CODE", "TYPE", "COMMUNE",
-      "DOMICILE", "PROFESSION", "AUTORITE", "POLICE", "OFFICIEL", "SIGNATURE",
-      "IVOIRIENNE", "CIV", "MEMNI"
-    ];
-
-    const candidates = [];
-    for (const line of lines) {
-      const upper = line.toUpperCase();
-      if (/\d/.test(upper)) continue;
-      const cleanLine = upper.replace(/[^A-ZÀ-ÿ\s'-]/g, "").trim();
-      if (cleanLine.length < 3) continue;
-      if (stopWords.some(w => upper.includes(w))) continue;
-      candidates.push(cleanLine);
-    }
-
-    if (candidates.length >= 2) {
-      for (const cand of candidates) {
-        if (cand.split(" ").length === 1 && !nom) {
-          nom = cand;
-        } else if (cand.split(" ").length > 1 && !prenom) {
-          prenom = cand;
-        }
-      }
-      if (!nom && candidates[0]) nom = candidates[0];
-      if (!prenom && candidates[1]) prenom = candidates[1];
-    } else if (candidates.length === 1 && !nom) {
-      nom = candidates[0];
-    }
-  }
-
-  return [nom, prenom].filter(Boolean).join(" ").trim();
-};
 
 const uploadToCloudinary = async (file) => {
   if (!file || !(file instanceof File) || file.size === 0) {
@@ -147,16 +84,16 @@ const setDocWithRetry = async (ref, payload, maxRetries = 5) => {
 export default function PageInscriptionCoursierPro() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
+  const [acceptTerms, setAcceptTerms] = useState(false);
   const [loadingStep, setLoadingStep] = useState("");
   const [formData, setFormData] = useState({ 
     nomComplet: "", 
     telephone: "", 
     choixSupermarches: [] 
   });
-  const [files, setFiles] = useState({ photo: null, cni: null });
-  const [previews, setPreviews] = useState({ photo: null, cni: null });
+  const [files, setFiles] = useState({ photo: null });
+  const [previews, setPreviews] = useState({ photo: null });
   const [pattern, setPattern] = useState([]);
-  const [cniOcrFailed, setCniOcrFailed] = useState(false);
 
   useEffect(() => { window.scrollTo(0, 0); }, []);
 
@@ -165,37 +102,6 @@ export default function PageInscriptionCoursierPro() {
     if (!file) return;
     setFiles(prev => ({ ...prev, [type]: file }));
     setPreviews(prev => ({ ...prev, [type]: URL.createObjectURL(file) }));
-  };
-
-  const extractDataWithTesseract = async (file) => {
-    try {
-      setLoading(true);
-      setCniOcrFailed(false);
-      setLoadingStep("Analyse OCR locale par Tesseract.js...");
-
-      const worker = await createWorker('fra');
-      const ret = await worker.recognize(file);
-      await worker.terminate();
-
-      const rawText = ret.data.text || "";
-      const extractedName = extractNomPrenomFromCNI(rawText);
-
-      if (extractedName && extractedName.length > 3) {
-        setFormData(prev => ({ ...prev, nomComplet: extractedName }));
-        setCniOcrFailed(false);
-        toast.success(`Nom extrait avec succès : ${extractedName}`);
-      } else {
-        setCniOcrFailed(true);
-        toast.warn("Échec d'extraction automatique. Veuillez saisir votre Nom & Prénoms ci-dessous.");
-      }
-    } catch (err) {
-      console.error("Erreur Tesseract OCR:", err);
-      setCniOcrFailed(true);
-      toast.info("Analyse automatique indisponible. Saisissez votre Nom & Prénoms manuellement.");
-    } finally {
-      setLoading(false);
-      setLoadingStep("");
-    }
   };
 
   const handleFinalSubmit = async (e) => {
@@ -207,8 +113,9 @@ export default function PageInscriptionCoursierPro() {
     }
     if (phoneClean.length !== 10) return toast.error("Numéro WhatsApp invalide (10 chiffres requis).");
     if (formData.choixSupermarches.length === 0) return toast.error("Sélectionnez au moins une zone de service.");
-    if (!files.photo || !files.cni) return toast.error("Photo de profil et CNI obligatoires.");
-    if (pattern.length < 3) return toast.error("Schéma de sécurité trop court (3 points min).");
+    if (!files.photo) return toast.error("La photo de profil est obligatoire.");
+    if (pattern.length < 5) return toast.error("Schéma de sécurité trop court (5 points minimum).");
+    if (!acceptTerms) return toast.error("Vous devez accepter les conditions d'utilisation et la politique de confidentialité.");
 
     setLoading(true);
 
@@ -226,9 +133,6 @@ export default function PageInscriptionCoursierPro() {
 
       setLoadingStep("Téléversement de la photo de profil...");
       const photoURL = await uploadToCloudinary(files.photo);
-
-      setLoadingStep("Téléversement de la pièce CNI...");
-      const cniURL = await uploadToCloudinary(files.cni);
 
       setLoadingStep("Création du profil professionnel...");
       const technicalEmail = `${phoneClean}@livraison-moto.firebaseapp.com`;
@@ -256,15 +160,23 @@ export default function PageInscriptionCoursierPro() {
         contactSaved: false,
         supermarches: formData.choixSupermarches,
         photoURL,
-        cniURL,
         adresse: "COCODY",
         method: "pattern",
         whatsappLid: "",
-        mamboLockPattern: pattern.join("-"),
+        termsVersion: TERMS_VERSION,
+        termsAcceptedAt: serverTimestamp(),
         createdAt: serverTimestamp()
       };
 
       await setDocWithRetry(doc(db, "users", user.uid), payload);
+
+      setLoadingStep("Sécurisation du schéma...");
+      try {
+        await securePattern(pattern, "register");
+      } catch (secErr) {
+        console.warn("securePattern :", secErr.message);
+        toast.warning("Compte créé. Votre schéma sera sécurisé à votre première connexion.");
+      }
 
       setLoadingStep("");
       toast.success("Votre compte Coursier Pro a été configuré !");
@@ -311,7 +223,7 @@ export default function PageInscriptionCoursierPro() {
               <span style={{ fontSize: "12px", fontWeight: "bold" }}>IDENTITÉ</span>
             </div>
 
-            <div className="upload-grid" style={{ gridTemplateColumns: "1fr 1fr", marginBottom: "16px" }}>
+            <div className="upload-grid" style={{ gridTemplateColumns: "1fr", marginBottom: "16px" }}>
               <div className="box" onClick={() => !loading && document.getElementById("photo-pro-file").click()}>
                 {previews.photo ? (
                   <img src={previews.photo} alt="Profil" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
@@ -324,80 +236,16 @@ export default function PageInscriptionCoursierPro() {
                 <input id="photo-pro-file" type="file" hidden accept="image/*" onChange={(e) => handleFileChange(e, "photo")} />
               </div>
 
-              <div className="box" onClick={() => !loading && document.getElementById("cni-pro-file").click()}>
-                {previews.cni ? (
-                  <img src={previews.cni} alt="CNI" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                ) : (
-                  <>
-                    <FileText size={22} />
-                    <span style={{ fontSize: "10px", marginTop: "4px" }}>Pièce CNI</span>
-                  </>
-                )}
-                <input
-                  id="cni-pro-file"
-                  type="file"
-                  hidden
-                  accept="image/*"
-                  onChange={async (e) => {
-                    const file = e.target.files[0];
-                    if (file) {
-                      setFiles((prev) => ({ ...prev, cni: file }));
-                      setPreviews((prev) => ({ ...prev, cni: URL.createObjectURL(file) }));
-                      await extractDataWithTesseract(file);
-                    }
-                  }}
-                />
-              </div>
             </div>
 
-            {/* Notification de succès d'extraction */}
-            {formData.nomComplet && !cniOcrFailed && (
-              <div
-                style={{
-                  background: "rgba(16, 185, 129, 0.1)",
-                  border: "1px solid #4f0991",
-                  borderRadius: "12px",
-                  padding: "10px 14px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  color: "#4f0991",
-                  fontSize: "13px",
-                  fontWeight: "700",
-                  marginBottom: "16px",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                  <CheckCircle size={18} />
-                  <span>Nom détecté : {formData.nomComplet}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setCniOcrFailed(true)}
-                  style={{ background: "transparent", border: "none", color: "#4f0991", cursor: "pointer", display: "flex", alignItems: "center", gap: "4px", fontSize: "11px", fontWeight: "800" }}
-                >
-                  <Edit3 size={14} /> Modifier
-                </button>
-              </div>
-            )}
-
-            {/* Saisie manuelle affichée uniquement en cas d'échec ou si l'utilisateur clique sur Modifier */}
-            {cniOcrFailed && (
-              <div style={{ marginBottom: "16px" }}>
-                <div style={{ background: "rgba(245, 158, 11, 0.1)", border: "1px solid #4f0991", borderRadius: "10px", padding: "8px 12px", display: "flex", alignItems: "center", gap: "8px", color: "#d97706", fontSize: "12px", marginBottom: "8px" }}>
-                  <AlertCircle size={16} />
-                  <span>Saisie manuelle du nom requise</span>
-                </div>
-                <input
-                  className="pro-input"
-                  type="text"
-                  placeholder="Nom et Prénoms (ex: MAMBO SERGES)"
-                  value={formData.nomComplet}
-                  onChange={(e) => setFormData({ ...formData, nomComplet: e.target.value.toUpperCase() })}
-                  required
-                />
-              </div>
-            )}
+            <input
+              className="pro-input"
+              type="text"
+              placeholder="Nom et Prénoms (ex: OBROU ALLE JOHANE DESIREE NANCY)"
+              value={formData.nomComplet}
+              onChange={(e) => setFormData({ ...formData, nomComplet: e.target.value.toUpperCase() })}
+              required
+            />
 
             <input
               className="pro-input"
@@ -452,7 +300,7 @@ export default function PageInscriptionCoursierPro() {
             <div className="card-header" style={{ display: "flex", alignItems: "center", gap: "6px" }}>
               <span>
                 <Lock size={12} style={{ display: "inline", marginRight: "4px" }} />
-                SCHÉMA D'ACCÈS (3 points min)
+                SCHÉMA D'ACCÈS (5 points min)
               </span>
             </div>
             <div className="lock-wrap" style={{ touchAction: "none" }}>
@@ -467,10 +315,12 @@ export default function PageInscriptionCoursierPro() {
             </div>
           )}
 
+          <ConsentCheckbox checked={acceptTerms} onChange={setAcceptTerms} role="livreur" />
+
           <button
             type="submit"
             className="btn-sticky"
-            disabled={loading || !formData.nomComplet || pattern.length < 3}
+            disabled={loading || !acceptTerms || !formData.nomComplet || pattern.length < 5}
           >
             {loading ? <Loader2 className="animate-spin" size={20} /> : "FINALISER MON COMPTE"}
           </button>

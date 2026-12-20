@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars */
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
   CheckCircle2,
@@ -35,10 +36,6 @@ import {
   limit,
 } from "firebase/firestore";
 
-import MamboLock from "../components/MamboLock";
-import CargoTypeSelector from "../components/CargoTypeSelector";
-import WelcomeModal from "../components/WelcomeModal";
-
 import SideMenu from "../components/SideMenu";
 import PhoneVerifyGate from "../components/PhoneVerifyGate";
 import UltimateDrivingView from "../components/UltimateDrivingView";
@@ -51,6 +48,7 @@ import { getDriverMarkerIcon } from "../utils/driverIcons";
 // --- Envoi d'un message in-app générique ---
 async function sendInAppMessage({ receiverId, text, orderId, orderDocId, courseId, type, extraData = {} }) {
   if (!receiverId || !text) return;
+
   try {
     await addDoc(collection(db, "inAppMessages"), {
       orderId: orderId || courseId,
@@ -214,12 +212,21 @@ async function sendPaymentRequestToClient(mission) {
 const DEFAULT_ABIDJAN_CENTER = [5.36, -4.0083];
 const ALERT_SOUND_URL = "https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3";
 const OFFER_TIMEOUT_MS = 55 * 1000;
-const ADMIN_PHONE = "0778073456";
+const ADMIN_PHONE = process.env.REACT_APP_ADMIN_PHONE || "0778073456";
 const ASSISTANT_LS_KEY = "livreur_assistant_validated";
 
+const COMMISSION_SOLDE_RATE = Number(process.env.REACT_APP_COMMISSION_SOLDE_RATE) || 0.13;
+const COMMISSION_JETONS_RATE = Number(process.env.REACT_APP_COMMISSION_JETONS_RATE) || 0.17;
+
 const PASS_FREE_PRICES = {
-  abidjan: { h12: 2000, h24: 5000 },
-  externe: { h12: 500, h24: 1000 },
+  abidjan: {
+    h12: Number(process.env.REACT_APP_PASS_ABIDJAN_H12) || 2000,
+    h24: Number(process.env.REACT_APP_PASS_ABIDJAN_H24) || 5000,
+  },
+  externe: {
+    h12: Number(process.env.REACT_APP_PASS_EXTERNE_H12) || 500,
+    h24: Number(process.env.REACT_APP_PASS_EXTERNE_H24) || 1000,
+  },
 };
 
 const STATUS_FR = {
@@ -235,7 +242,6 @@ const STATUS_FR = {
   rejected: "Refusée",
 };
 
-// Calcule l'angle en degrés entre deux points GPS pour orienter le véhicule
 function calculateBearing(start, end) {
   if (!start || !end) return 0;
   const [lat1, lon1] = start;
@@ -249,12 +255,10 @@ function calculateBearing(start, end) {
   return (brng + 360) % 360;
 }
 
-// Bornes du panneau inférieur (en vh)
-const PANEL_MIN_VH = 16; // = --lh-panel-min du CSS
-const PANEL_MAX_VH = 85; // = --lh-panel-max du CSS
-// Marges de sécurité autour des marqueurs pour le cadrage de la carte (px)
-const MAP_TOP_MARGIN = 60;    // hauteur d'une épingle (44) + respiration
-const MAP_BOTTOM_MARGIN = 44; // étiquette sous l'épingle + respiration
+const PANEL_MIN_VH = 16;
+const PANEL_MAX_VH = 85;
+const MAP_TOP_MARGIN = 60;
+const MAP_BOTTOM_MARGIN = 44;
 
 export default function LivreurHome() {
   const [courses, setCourses] = useState([]);
@@ -272,16 +276,14 @@ export default function LivreurHome() {
 
   const [isProcessing, setIsProcessing] = useState(false);
   const [navigationMode, setNavigationMode] = useState(false);
-  // Hauteur du panneau : "auto" (null) = s'adapte au contenu ; sinon hauteur fixée par le glisser (px)
   const [panelFixed, setPanelFixed] = useState(null);
-  // Marges de cadrage de la carte = zone réellement masquée par l'en-tête (haut) et le panneau (bas)
   const [mapInsets, setMapInsets] = useState({ top: MAP_TOP_MARGIN, bottom: 260 });
   const panelRef = useRef(null);
   const headerRef = useRef(null);
   const mapLayerRef = useRef(null);
   const [isDragging, setIsDragging] = useState(false);
-  const rootRef = useRef(null); // porte les variables CSS --lh-panel-h (mesurée) et --lh-panel-fixed
-  const dragRef = useRef(null); // geste en cours : { id, startY, startH, h, raf }
+  const rootRef = useRef(null);
+  const dragRef = useRef(null);
 
   const [showPassModal, setShowPassModal] = useState(false);
   const [showBadgeModal, setShowBadgeModal] = useState(false);
@@ -302,7 +304,6 @@ export default function LivreurHome() {
     setInternalAlert({ message, type });
     setTimeout(() => setInternalAlert(null), 4000);
   }, []);
-
 
   useEffect(() => {
     const user = auth?.currentUser;
@@ -381,7 +382,6 @@ export default function LivreurHome() {
             location: { lat: latitude, lng: longitude },
             updatedAt: serverTimestamp(),
           };
-          // Cap réel du véhicule (seulement quand le GPS le fournit) : le client voit l'icône orientée
           if (Number.isFinite(heading)) payload.rotation = Math.round(heading);
           setDoc(userRef, payload, { merge: true }).catch((e) => console.warn("Position non publiée:", e?.message));
         }
@@ -458,70 +458,86 @@ export default function LivreurHome() {
     };
   }, [mission, showAlert]);
 
-  const isVehicleCompatible = useCallback((course, livreurType) => {
-    const lt = (livreurType || "moto").toLowerCase().trim();
-    const vt = (course?.vehicleType || "").toLowerCase();
-    const vid = `${course?.vehicleId || ""} ${course?.courseMode || ""} ${course?.mode || ""}`.toLowerCase();
-    const blob = `${vt} ${vid}`;
+  const isVehicleCompatible = useCallback(
+    (course, livreurType) => {
+      const lt = (livreurType || "moto").toLowerCase().trim();
+      const vt = (course?.vehicleType || course?.vehicle || "").toLowerCase();
+      const vid = `${course?.vehicleId || ""} ${course?.courseMode || ""} ${course?.mode || ""}`.toLowerCase();
+      const blob = `${vt} ${vid}`;
 
-    const isMoto =
-      blob.includes("moto") ||
-      blob.includes("chap") ||
-      blob.includes("nostress") ||
-      blob.includes("no stress") ||
-      blob.includes("saloni");
+      const isRuralCourse = !!(course?.isRuralCourse || course?.isAbidjanToRural || course?.ruralSector);
+      const driverRole = (userData?.role || "").toLowerCase();
+      const driverZone = (userData?.zone || userData?.sectorZone || "").toLowerCase();
+      const isRuralDriver =
+        driverRole.includes("externe") ||
+        driverRole.includes("livreur-") ||
+        (driverZone && driverZone !== "abidjan") ||
+        ["moto", "saloni", "antara", "vtc", "ruralpieton", "ruralbicyclette"].includes(lt);
 
-    const isHustle =
-      blob.includes("taxi") ||
-      blob.includes("hustle") ||
-      blob.includes("pieton") ||
-      blob.includes("piéton") ||
-      blob.includes("bicycle") ||
-      blob.includes("bicyclette") ||
-      blob.includes("transporteur") ||
-      blob.includes("arrangement");
+      if (isRuralCourse && isRuralDriver) {
+        return true;
+      }
 
-    const isCargo =
-      blob.includes("vtc") ||
-      blob.includes("cargo") ||
-      blob.includes("suv") ||
-      blob.includes("camion") ||
-      blob.includes("express") ||
-      blob.includes("confort") ||
-      blob.includes("standard") ||
-      blob.includes("eco") ||
-      (blob.includes("voiture") && !isMoto);
+      const isMoto =
+        blob.includes("moto") ||
+        blob.includes("chap") ||
+        blob.includes("nostress") ||
+        blob.includes("no stress") ||
+        blob.includes("saloni");
 
-    const isAntara = blob.includes("antara");
+      const isHustle =
+        blob.includes("taxi") ||
+        blob.includes("hustle") ||
+        blob.includes("pieton") ||
+        blob.includes("piéton") ||
+        blob.includes("bicycle") ||
+        blob.includes("bicyclette") ||
+        blob.includes("transporteur") ||
+        blob.includes("arrangement");
 
-    if (lt.includes("moto") || lt === "bike" || lt === "bicycle") {
-      return isMoto && !isHustle && !isCargo;
-    }
-    if (
-      lt.includes("taxi") ||
-      lt.includes("hustle") ||
-      lt.includes("pieton") ||
-      lt.includes("piéton") ||
-      lt.includes("bicycle")
-    ) {
-      return isHustle;
-    }
-    if (
-      lt.includes("vtc") ||
-      lt.includes("cargo") ||
-      lt.includes("suv") ||
-      lt.includes("eco") ||
-      lt.includes("confort") ||
-      lt.includes("voiture") ||
-      lt.includes("camion")
-    ) {
-      return isCargo;
-    }
-    if (lt.includes("saloni")) return isMoto || blob.includes("saloni");
-    if (lt.includes("antara")) return isAntara;
+      const isCargo =
+        blob.includes("vtc") ||
+        blob.includes("cargo") ||
+        blob.includes("suv") ||
+        blob.includes("camion") ||
+        blob.includes("express") ||
+        blob.includes("confort") ||
+        blob.includes("standard") ||
+        blob.includes("eco") ||
+        (blob.includes("voiture") && !isMoto);
 
-    return vt === lt || vid.includes(lt);
-  }, []);
+      const isAntara = blob.includes("antara");
+
+      if (lt.includes("moto") || lt === "bike" || lt === "bicycle") {
+        return isMoto && !isHustle && !isCargo;
+      }
+      if (
+        lt.includes("taxi") ||
+        lt.includes("hustle") ||
+        lt.includes("pieton") ||
+        lt.includes("piéton") ||
+        lt.includes("bicycle")
+      ) {
+        return isHustle;
+      }
+      if (
+        lt.includes("vtc") ||
+        lt.includes("cargo") ||
+        lt.includes("suv") ||
+        lt.includes("eco") ||
+        lt.includes("confort") ||
+        lt.includes("voiture") ||
+        lt.includes("camion")
+      ) {
+        return isCargo;
+      }
+      if (lt.includes("saloni")) return isMoto || blob.includes("saloni");
+      if (lt.includes("antara")) return isAntara;
+
+      return vt === lt || vid.includes(lt);
+    },
+    [userData]
+  );
 
   useEffect(() => {
     const linkedOrderId = mission?.orderId || mission?.linkedOrderId;
@@ -683,7 +699,6 @@ export default function LivreurHome() {
     ? PASS_FREE_PRICES.externe
     : PASS_FREE_PRICES.abidjan;
 
-  // Même fonction que celle utilisée par la carte du client : le client voit le même véhicule
   const getDriverIconUrl = () => getDriverMarkerIcon(livreurVehicle, userData?.modeVtc);
 
   const toggleOnlineStatus = async () => {
@@ -695,7 +710,6 @@ export default function LivreurHome() {
       setLoadingStatus(true);
       const newStatus = !isOnline;
       const payload = { isOnline: newStatus, updatedAt: serverTimestamp() };
-      // En passant "en ligne", publie tout de suite la position : le client voit le livreur immédiatement
       if (newStatus && myPos) payload.location = { lat: myPos[0], lng: myPos[1] };
       await updateDoc(doc(db, "users", auth.currentUser.uid), payload);
       setIsOnline(newStatus);
@@ -708,17 +722,13 @@ export default function LivreurHome() {
     }
   };
 
-  // --- Glissement du panneau : continu, 1 pour 1 avec le doigt, sans saut au relâchement ---
-  // Pendant le geste, la hauteur est écrite directement dans le DOM (variable CSS, 1 fois par image) :
-  // aucun re-rendu de la page ni de la carte. L'état React n'est mis à jour qu'à la fin.
   const applyPanelHeight = (px) => {
     rootRef.current?.style.setProperty("--lh-panel-fixed", `${px}px`);
   };
 
   const handleDragStart = (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    e.currentTarget.setPointerCapture?.(e.pointerId); // les mouvements suivent même hors de la poignée
-    // On part de la hauteur réellement affichée (auto ou fixée) : aucun saut au début du geste
+    e.currentTarget.setPointerCapture?.(e.pointerId);
     const startH = panelRef.current?.getBoundingClientRect().height || 0;
     applyPanelHeight(startH);
     dragRef.current = { id: e.pointerId, startY: e.clientY, startH, h: startH, raf: 0 };
@@ -746,14 +756,11 @@ export default function LivreurHome() {
     if (!d || e.pointerId !== d.id) return;
     dragRef.current = null;
     if (d.raf) cancelAnimationFrame(d.raf);
-    applyPanelHeight(d.h); // dernière position exacte, sans arrondi ni "snap"
+    applyPanelHeight(d.h);
     setPanelFixed(d.h);
     setIsDragging(false);
   };
 
-  // Mesure la zone réellement visible de la carte (sous l'en-tête, au-dessus du panneau).
-  // Le cadrage de la carte s'y adapte : si le panneau grandit (nouvelle étape, contenu plus long),
-  // les marqueurs restent visibles sans être cachés dessous.
   useEffect(() => {
     const measure = () => {
       const mapEl = mapLayerRef.current;
@@ -762,8 +769,8 @@ export default function LivreurHome() {
       const m = mapEl.getBoundingClientRect();
       const p = panelEl.getBoundingClientRect();
       const h = headerRef.current?.getBoundingClientRect();
-      rootRef.current?.style.setProperty("--lh-panel-h", `${Math.round(p.height)}px`); // alerte collée au panneau
-      if (dragRef.current) return; // pas de recadrage pendant le geste : une seule mise à jour au relâchement
+      rootRef.current?.style.setProperty("--lh-panel-h", `${Math.round(p.height)}px`);
+      if (dragRef.current) return;
       const top = Math.round(Math.max(0, (h ? h.bottom : m.top) - m.top) + MAP_TOP_MARGIN);
       const bottom = Math.round(Math.max(0, m.bottom - p.top) + MAP_BOTTOM_MARGIN);
       setMapInsets((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }));
@@ -783,7 +790,6 @@ export default function LivreurHome() {
     };
   }, [navigationMode, panelFixed, isDragging]);
 
-  // À chaque nouvelle étape de la course, le panneau se recale sur son contenu
   useEffect(() => {
     setPanelFixed(null);
   }, [mission?.id, mission?.status]);
@@ -798,8 +804,8 @@ export default function LivreurHome() {
     mission?.courseMode?.toLowerCase?.().includes("transporteur")
   );
 
-  const commissionRateSolde = 0.13;
-  const commissionRateJeton = 0.17;
+  const commissionRateSolde = COMMISSION_SOLDE_RATE;
+  const commissionRateJeton = COMMISSION_JETONS_RATE;
   const costSolde13 = Math.round(price * commissionRateSolde);
   const discountJetons17 = Math.round(price * commissionRateJeton);
 
@@ -1028,14 +1034,13 @@ export default function LivreurHome() {
     }
   };
 
-  // Positions de la course : ramassage ET destination (livraison) sont toujours distincts
   const toPos = (loc) => {
     if (!loc || loc.lat == null || loc.lng == null) return null;
     const lat = Number(loc.lat);
     const lng = Number(loc.lng);
     return Number.isFinite(lat) && Number.isFinite(lng) ? [lat, lng] : null;
   };
-  // Itinéraire complet tenu à jour : tronçon en cours + tronçon suivant (ramassage → livraison)
+
   const {
     segments: routeSegments,
     liveRoute,
@@ -1046,24 +1051,19 @@ export default function LivreurHome() {
 
   const pickupPoint = toPos(mission?.pickupLocation);
   const dropoffPoint = toPos(mission?.dropoffLocation);
-  // Une fois le colis récupéré, il ne reste que la livraison à afficher
   const pickupDone = mission?.status === "in_transit" || mission?.status === "arrived_at_client";
   const mapPickupPos = pickupDone ? null : pickupPoint;
-  // Prochain point à rejoindre : ramassage tant que le colis n'est pas récupéré, sinon la destination
   const nextStopPos = pickupDone ? dropoffPoint : (pickupPoint || dropoffPoint);
 
-  // La navigation 3D n'a plus de sens sans course (terminée, annulée, reprise par un autre) : on revient à l'accueil
   useEffect(() => {
     if (!mission) setNavigationMode(false);
   }, [mission]);
 
-    // --- SI LA NAVIGATION 3D EST LANCÉE (UltimateDrivingView) ---
   if (navigationMode && mission) {
     const destLabel = pickupDone
       ? mission.destination || mission.dropoffAddress || "la destination"
       : mission.pickupAddress || mission.departAdresse || "le point de ramassage";
 
-    // Boutons d'étape et infos de course affichés dans la vue navigation (mêmes règles que le panneau de l'accueil)
     const commissionBlocked =
       (mission.status === "arrived_at_pickup" || mission.status === "ready_for_pickup") &&
       needsCommission &&
@@ -1120,7 +1120,6 @@ export default function LivreurHome() {
         ? { tone: "ok", text: "Paiement du client validé. Vous pouvez remettre la commande." }
         : { tone: "warn", text: "En attente de la validation du reçu Wave… Le bouton s'activera automatiquement." };
     }
-    // Les retours d'action (succès / erreur) s'affichent aussi dans la vue navigation
     if (internalAlert?.message) {
       navNotice = { tone: internalAlert.type === "success" ? "ok" : "warn", text: internalAlert.message };
     }
@@ -1130,7 +1129,7 @@ export default function LivreurHome() {
       price,
       stopLabel: pickupDone ? "Destination client" : "Ramassage",
       clientName: mission.thirdPartyName || mission.clientName || mission.nomClient || "",
-      phone: mission.clientPhone || mission.clientTel || mission.telephoneClient || mission.thirdPartyPhone || "",
+      phone: mission.thirdPartyPhone || mission.clientPhone || mission.clientTel || mission.telephoneClient || "",
       modeLabel: mission.courseMode || mission.mode || "",
     };
 
@@ -1154,17 +1153,20 @@ export default function LivreurHome() {
     );
   }
 
-  // Détermine le point vers lequel orienter le véhicule (prochain point de la route ou prochain arrêt)
   const nextTargetPoint = routeSegments?.[0]?.positions?.[1] || routeSegments?.[0]?.positions?.[0] || nextStopPos;
   const driverRotation = myPos && nextTargetPoint ? calculateBearing(myPos, nextTargetPoint) : 0;
 
-  const driversList = myPos ? [{ 
-    id: "driver", 
-    lat: myPos[0], 
-    lng: myPos[1], 
-    iconUrl: getDriverIconUrl(),
-    rotation: driverRotation // Angle calculé dynamiquement suivant la route
-  }] : [];
+  const driversList = myPos
+    ? [
+        {
+          id: "driver",
+          lat: myPos[0],
+          lng: myPos[1],
+          iconUrl: getDriverIconUrl(),
+          rotation: driverRotation,
+        },
+      ]
+    : [];
 
   return (
     <div
@@ -1174,7 +1176,6 @@ export default function LivreurHome() {
     >
       <SideMenu isOpen={isMenuOpen} onClose={() => setIsMenuOpen(false)} />
 
-      {/* HEADER INTÉGRÉ AVEC TOUS LES BADGES & BOUTON ASSISTANCE WAVE */}
       <div className="premium-header" ref={headerRef}>
         <button
           type="button"
@@ -1221,13 +1222,12 @@ export default function LivreurHome() {
         </div>
       </div>
 
-      {/* CARTE 3D INTERACTIVE EN FOND */}
       <div className="lh-map-layer" ref={mapLayerRef}>
         <Map3D
-          userPos={myPos} // Position actuelle du livreur
-          pickupPos={mapPickupPos}   // Point de ramassage (disparaît une fois le colis récupéré)
+          userPos={myPos}
+          pickupPos={mapPickupPos}
           pickupBadge={mapPickupPos ? "Ramassage" : ""}
-          destPos={dropoffPoint}     // Destination de livraison : toujours visible
+          destPos={dropoffPoint}
           destBadge={dropoffPoint ? "Livraison" : ""}
           route={routeSegments.flatMap((s) => s.positions || [])}
           drivers={driversList}
@@ -1241,7 +1241,6 @@ export default function LivreurHome() {
         />
       </div>
 
-      {/* ✅ MODAL ASSISTANT EN PREMIER (avant la vérification du numéro) */}
       {showAssistantModal && (
         <div className="lh-overlay lh-overlay--assistant">
           <div className="lh-modal-card lh-modal-card--center">
@@ -1286,7 +1285,6 @@ export default function LivreurHome() {
         </div>
       )}
 
-      {/* Vérification du numéro WhatsApp : ne s'affiche qu'après la modal assistant */}
       {!showAssistantModal && <PhoneVerifyGate userData={userData} />}
 
       {showBadgeModal && (
@@ -1385,7 +1383,6 @@ export default function LivreurHome() {
         </div>
       )}
 
-      {/* ALERTE : affichée au-dessus du panneau (en dehors de lui, car il masque ce qui déborde) */}
       {internalAlert && (
         <div
           className={`lh-alert ${internalAlert.type === "success" ? "is-success" : "is-info"}`}
@@ -1399,7 +1396,6 @@ export default function LivreurHome() {
         </div>
       )}
 
-      {/* PANNEAU INFÉRIEUR */}
       <div
         ref={panelRef}
         className={`livreur-bottom-panel ${isDragging ? "is-dragging" : ""} ${
@@ -1459,6 +1455,18 @@ export default function LivreurHome() {
               {(mission.courseMode || mission.mode) && (
                 <span className="lh-chip lh-chip--mode">
                   {mission.courseMode || mission.mode}
+                </span>
+              )}
+
+              {(mission.isRuralCourse || mission.isAbidjanToRural) && (
+                <span className="lh-chip lh-chip--orange">
+                  🌾 Zone rurale{mission.ruralSector ? ` (${mission.ruralSector})` : ""}
+                </span>
+              )}
+
+              {mission.isForThirdParty && (
+                <span className="lh-chip lh-chip--indigo">
+                  👤 Tiers : {mission.thirdPartyName || "Bénéficiaire"}
                 </span>
               )}
 
@@ -1645,7 +1653,7 @@ export default function LivreurHome() {
                       <button
                         onClick={(e) => updateMissionStatus("in_transit", e)}
                         disabled={
-                          isProcessing || 
+                          isProcessing ||
                           (needsCommission && !commissionPaid && !mission?.paymentVerified)
                         }
                         className="lh-action-btn lh-action-btn--blue"
@@ -1716,16 +1724,17 @@ export default function LivreurHome() {
                   <div className="lh-call-row">
                     <a
                       href={`tel:${
+                        mission.thirdPartyPhone ||
                         mission.clientPhone ||
                         mission.clientTel ||
                         mission.telephoneClient ||
-                        mission.thirdPartyPhone ||
                         ""
                       }`}
                       onClick={(e) => e.stopPropagation()}
                       className="lh-call-btn"
                     >
-                      <Phone size={16} /> APPELER CLIENT
+                      <Phone size={16} />{" "}
+                      {mission.isForThirdParty ? "APPELER BÉNÉFICIAIRE" : "APPELER CLIENT"}
                     </a>
                   </div>
                 </>
@@ -1738,7 +1747,8 @@ export default function LivreurHome() {
                   </div>
                   <div>
                     <p className="lh-info-label">
-                      Client
+                      {mission.isForThirdParty ? "Destinataire tiers" : "Client"}
+                      {(mission.isRuralCourse || mission.isAbidjanToRural) ? " · Zone rurale" : ""}
                     </p>
                     <p className="lh-info-value">
                       {mission.thirdPartyName ||

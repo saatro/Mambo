@@ -1,0 +1,179 @@
+/* ========== Pages juridiques + case d'acceptation + fenêtre de ré-acceptation (préfixe lg-) ========== */
+.lg-page {
+  min-height: 100vh;
+  padding: 16px;
+  background: #f5f3ff;
+  box-sizing: border-box;
+}
+.lg-card {
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 24px 20px 32px;
+  background: #ffffff;
+  border-radius: 20px;
+  box-shadow: 0 10px 30px rgba(79, 9, 145, 0.08);
+  color: #1e293b;
+  line-height: 1.65;
+  font-size: 14.5px;
+}
+.lg-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #4f0991;
+  background: #f3e8ff;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.lg-title {
+  margin: 4px 0 12px;
+  font-size: 24px;
+  line-height: 1.25;
+  font-weight: 900;
+  color: #4f0991;
+}
+.lg-intro {
+  margin: 0 0 12px;
+  color: #475569;
+}
+.lg-section h2 {
+  margin: 24px 0 8px;
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f172a;
+}
+.lg-section p {
+  margin: 0 0 8px;
+}
+.lg-section ul {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+.lg-section li {
+  margin-bottom: 6px;
+}
+.lg-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 32px;
+  padding-top: 16px;
+  border-top: 1px solid #e2e8f0;
+}
+.lg-links a {
+  font-size: 13px;
+  font-weight: 700;
+  color: #4f0991;
+  text-decoration: underline;
+}
+.lg-version {
+  margin: 12px 0 0;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+/* ----- Case « J'accepte » (inscriptions) ----- */
+.lg-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 14px 0;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 14px;
+  text-align: left;
+}
+.lg-consent input[type="checkbox"] {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  accent-color: #4f0991;
+  cursor: pointer;
+}
+.lg-consent label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #475569;
+  cursor: pointer;
+}
+.lg-consent a {
+  color: #4f0991;
+  font-weight: 800;
+  text-decoration: underline;
+}
+
+/* ----- Fenêtre de ré-acceptation (utilisateurs déjà inscrits) ----- */
+.lg-gate-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.75);
+  backdrop-filter: blur(4px);
+}
+.lg-gate-card {
+  width: 100%;
+  max-width: 400px;
+  padding: 24px;
+  background: #ffffff;
+  border-radius: 24px;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.35);
+  text-align: center;
+}
+.lg-gate-card h3 {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 900;
+  color: #0f172a;
+}
+.lg-gate-card p {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.55;
+}
+.lg-gate-btn {
+  width: 100%;
+  padding: 14px 16px;
+  font-size: 13px;
+  font-weight: 900;
+  color: #ffffff;
+  text-transform: uppercase;
+  background: #4f0991;
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.lg-gate-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.lg-gate-logout {
+  margin-top: 10px;
+  padding: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #64748b;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.lg-gate-error {
+  margin: 8px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #dc2626;
+}

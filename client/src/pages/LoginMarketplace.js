@@ -3,8 +3,6 @@ import React, { useState, useEffect, useCallback } from "react";
 import { 
   GoogleAuthProvider,
   signInWithPopup,
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
   onAuthStateChanged
 } from "firebase/auth";
 import { auth, db } from "../firebase";
@@ -13,7 +11,7 @@ import { useNavigate, Link } from "react-router-dom";
 import { toast, ToastContainer } from "react-toastify";
 import { Loader2, ArrowLeft, Smartphone, Lock, RefreshCcw, Shield } from "lucide-react";
 import MamboLock from "../components/MamboLock";
-import { cleanPhone, buildEmail, generatePatternPassword } from "../mamboUtils";
+import { cleanPhone, buildEmail, patternLogin } from "../mamboUtils";
 import "react-toastify/dist/ReactToastify.css";
 import "./LoginMarketplace.css";
 import logoImg from "../assets/MAMBO PREMIUM.png";
@@ -105,48 +103,24 @@ export default function LoginMarketplace() {
       cleanTelephone = "225" + cleanTelephone;
     }
 
-    console.log("📱 Tentative de connexion avec le téléphone :", cleanTelephone);
-
     if (cleanTelephone.length !== 13 || pattern.length < 3) {
       return toast.error("Vérifiez votre numéro à 10 chiffres et votre schéma.");
     }
 
     setSubmitting(true);
-    const technicalEmail = `${cleanTelephone}@livraison-moto.firebaseapp.com`;
-    const technicalPassword = generatePatternPassword(pattern, cleanTelephone);
-
     try {
-      console.log("🔑 Authentification Firebase avec l'e-mail technique :", technicalEmail);
-      const res = await signInWithEmailAndPassword(auth, technicalEmail, technicalPassword);
-      console.log("✅ Connexion Firebase réussie. UID :", res.user.uid);
+      // Le schéma est vérifié par le serveur (blocage progressif + jeton Firebase)
+      const res = await patternLogin(cleanTelephone, pattern);
       await processUserNavigation(res.user);
     } catch (error) {
-      console.warn("⚠️ Erreur Firebase Auth rencontrée, code :", error.code);
-
-      if (error.code === "auth/user-not-found" || error.code === "auth/invalid-credential") {
-        try {
-          console.log("🛠️ Compte introuvable. Création automatique du compte technique de secours...");
-          const signUpRes = await createUserWithEmailAndPassword(auth, technicalEmail, technicalPassword);
-          console.log("✅ Compte de secours créé avec succès. UID :", signUpRes.user.uid);
-          await processUserNavigation(signUpRes.user);
-        } catch (signUpError) {
-          console.error("❌ Échec de l'inscription automatique de secours :", signUpError);
-          setSubmitting(false);
-          if (signUpError.code === "auth/email-already-in-use") {
-            toast.error("Ce numéro est associé à un autre mot de passe / schéma.");
-          } else {
-            toast.error("Erreur d'initialisation du schéma de sécurité.");
-          }
-        }
+      setSubmitting(false);
+      if (error.code === "auth/invalid-credential") {
+        // SÉCURITÉ : plus de création automatique de compte ni de fuite d'existence du numéro
+        toast.error("Numéro ou schéma incorrect. Pas encore de compte ? Inscrivez-vous.");
+      } else if (error.code === "auth/network-request-failed") {
+        toast.error("Problème de connexion réseau. Veuillez réessayer.");
       } else {
-        setSubmitting(false);
-        if (error.code === "auth/wrong-password") {
-          toast.error("Schéma d'accès incorrect pour ce numéro.");
-        } else if (error.code === "auth/network-request-failed") {
-          toast.error("Problème de connexion réseau. Veuillez réessayer.");
-        } else {
-          toast.error(`Erreur d'authentification : ${error.code}`);
-        }
+        toast.error(error.message || "Échec de la connexion.");
       }
     }
   };

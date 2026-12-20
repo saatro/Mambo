@@ -1,22 +1,76 @@
-// src/components/Map3D/MapLibreInner.jsx
-import { useEffect, useRef, useState } from "react";
-import maplibregl from "maplibre-gl";
-import "maplibre-gl/dist/maplibre-gl.css";
+import { useCallback, useEffect, useRef, useState } from "react";
+import mapboxgl from "mapbox-gl";
+import "mapbox-gl/dist/mapbox-gl.css";
 import { getDriverMarkerIcon, getDriverIconFacing } from "../../utils/driverIcons";
 
+const MAPBOX_TOKEN = (
+  process.env.REACT_APP_MAPBOX_TOKEN ||
+  process.env.VITE_MAPBOX_TOKEN ||
+  ""
+).trim();
+
 const MAP_STYLES = {
+  streets: "mapbox://styles/mapbox/streets-v12",
   voyager: "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json",
-  bright: "https://basemaps.cartocdn.com/gl/bright-gl-style/style.json",
-  demo: "https://demotiles.maplibre.org/style.json",
 };
 
 const DEFAULT_CENTER = [-4.03, 5.348]; // [lng, lat]
-const PITCH = 0; // Vue du dessus par défaut
+const PITCH = 65;
 const SIDE_INSET = 40;
-const MANUAL_HOLD_MS = 12000; // après un geste manuel sur la carte, pas de recadrage automatique pendant 12 s
-const ZOOM_TOLERANCE = 1.2; // écart de zoom toléré avant de recadrer
+const MANUAL_HOLD_MS = 12000;
+const ZOOM_TOLERANCE = 1.2;
+const LANDMARK_MIN_ZOOM = 14.3;
 
-// ---------- Styles des marqueurs propres et épurés ----------
+function ensure3DBuildingsLayer(map) {
+  if (!map || map.getLayer("mambo-3d-buildings")) return;
+
+  const style = map.getStyle();
+  if (!style || !style.sources) return;
+
+  if (style.sources.composite) {
+    const labelLayer = (style.layers || []).find(
+      (l) => l.type === "symbol" && l.layout && l.layout["text-field"]
+    );
+    try {
+      map.addLayer(
+        {
+          id: "mambo-3d-buildings",
+          source: "composite",
+          "source-layer": "building",
+          filter: ["==", "extrude", "true"],
+          type: "fill-extrusion",
+          minzoom: 14,
+          paint: {
+            "fill-extrusion-color": "#e2e8f0",
+            "fill-extrusion-height": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              14,
+              0,
+              14.5,
+              ["coalesce", ["get", "height"], 10],
+            ],
+            "fill-extrusion-base": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              14,
+              0,
+              14.5,
+              ["coalesce", ["get", "min_height"], 0],
+            ],
+            "fill-extrusion-opacity": 0.82,
+          },
+        },
+        labelLayer?.id
+      );
+    } catch (_) {
+      /* ignore */
+    }
+  }
+}
+
 const MARKER_STYLE_ID = "map3d-marker-styles";
 
 function ensureMarkerStyles() {
@@ -25,55 +79,109 @@ function ensureMarkerStyles() {
   style.id = MARKER_STYLE_ID;
   style.textContent = `
     @keyframes m3dPulse {
-      0%   { transform: translate(-50%, -50%) scale(0.8); opacity: 1; }
-      100% { transform: translate(-50%, -50%) scale(2.6); opacity: 0; }
+      0%   { transform: translate(-50%, -50%) scale(0.8); opacity: 0.9; }
+      100% { transform: translate(-50%, -50%) scale(2.4); opacity: 0; }
     }
-    .m3d-client { width: 17px; height: 17px; z-index: 20; position: relative; }
+    .mapboxgl-marker {
+      will-change: transform;
+    }
+    .m3d-client {
+      width: 22px; height: 22px; position: relative;
+      display: flex; align-items: center; justify-content: center;
+      pointer-events: none;
+    }
     .m3d-client-pulse {
-      position: absolute; left: 50%; top: 50%; width: 36px; height: 36px;
-      transform: translate(-50%, -50%); border-radius: 50%; background: rgba(37, 99, 235, 0.3);
-      animation: m3dPulse 1.8s ease-out infinite; pointer-events: none;
+      position: absolute; left: 50%; top: 50%; width: 38px; height: 38px;
+      transform: translate(-50%, -50%); border-radius: 50%;
+      background: rgba(37, 99, 235, 0.28);
+      animation: m3dPulse 1.8s ease-out infinite;
     }
     .m3d-client-dot {
-      position: absolute; left: 50%; top: 50%; width: 13px; height: 13px;
-      transform: translate(-50%, -50%); border-radius: 50%; background: #2563eb;
-      border: 3px solid #fff; box-shadow: 0 4px 10px rgba(37,99,235,0.6);
-      box-sizing: content-box;
+      position: relative; width: 14px; height: 14px;
+      border-radius: 50%; background: #2563eb;
+      border: 3px solid #ffffff;
+      box-shadow: 0 3px 10px rgba(37, 99, 235, 0.55);
+      box-sizing: border-box;
     }
-    .m3d-dest { width: 32px; height: 44px; z-index: 19; position: relative; }
+    .m3d-dest {
+      position: relative; width: 30px; height: 40px;
+      display: flex; flex-direction: column; align-items: center;
+      pointer-events: none;
+      z-index: 15;
+    }
     .m3d-dest-pin {
-      position: absolute; left: 4px; top: 0; width: 24px; height: 24px;
-      border-radius: 50%; background: linear-gradient(145deg, #ff6a2b 0%, #e11d48 100%);
-      border: 3px solid #fff; box-shadow: 0 4px 12px rgba(225,29,72,0.6);
-      display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+      width: 26px; height: 26px; border-radius: 50%;
+      background: linear-gradient(145deg, #ff6a2b 0%, #e11d48 100%);
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 4px 12px rgba(225, 29, 72, 0.45);
+      display: flex; align-items: center; justify-content: center;
+      box-sizing: border-box;
     }
     .m3d-dest-tip {
-      position: absolute; left: 50%; bottom: 0; transform: translateX(-50%);
-      width: 0; height: 0; border-left: 6px solid transparent;
-      border-right: 6px solid transparent; border-top: 12px solid #e11d48;
+      width: 0; height: 0; margin-top: -1px;
+      border-left: 6px solid transparent;
+      border-right: 6px solid transparent;
+      border-top: 10px solid #e11d48;
     }
     .m3d-pickup .m3d-dest-pin {
       background: linear-gradient(145deg, #6366f1 0%, #4338ca 100%);
-      box-shadow: 0 4px 12px rgba(67,56,202,0.6);
+      box-shadow: 0 4px 12px rgba(67, 56, 202, 0.45);
     }
     .m3d-pickup .m3d-dest-tip { border-top-color: #4338ca; }
     .m3d-dest-label {
-      position: absolute; left: 50%; top: 48px; transform: translateX(-50%);
-      background: #0f172a; color: #fff; font: 900 10px system-ui, sans-serif;
+      position: absolute; bottom: 44px; left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.94); color: #ffffff;
+      font: 700 10px/1.2 system-ui, -apple-system, sans-serif;
       padding: 3px 8px; border-radius: 6px; white-space: nowrap;
-      box-shadow: 0 3px 8px rgba(0,0,0,0.3); pointer-events: none;
+      max-width: 150px; overflow: hidden; text-overflow: ellipsis;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+      pointer-events: none;
     }
-    .m3d-driver { width: 55px; height: 55px; z-index: 25; display: flex; align-items: center; justify-content: center; }
+    .m3d-driver {
+      width: 46px; height: 46px;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(255, 255, 255, 0.94);
+      border: 2px solid #0f172a;
+      border-radius: 50%;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.25);
+      box-sizing: border-box;
+    }
     .m3d-driver img {
-      width: 100%; height: 100%; object-fit: contain; display: block;
-      filter: drop-shadow(0 3px 6px rgba(0,0,0,0.3)); pointer-events: none;
-      transition: transform 0.3s ease-out;
+      width: 30px; height: 30px; object-fit: contain; display: block;
+      pointer-events: none;
+    }
+    .m3d-landmark {
+      position: relative; display: flex; flex-direction: column;
+      align-items: center; gap: 2px; user-select: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+    .m3d-landmark--hidden {
+      opacity: 0;
+      pointer-events: none !important;
+      transform: scale(0.85);
+    }
+    .m3d-landmark--selected .m3d-landmark-badge {
+      transform: scale(1.18);
+      box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.35), 0 4px 12px rgba(15, 23, 42, 0.3);
+    }
+    .m3d-landmark-badge {
+      width: 26px; height: 26px; border-radius: 50%; background: #ffffff;
+      border: 2px solid #6366f1; box-shadow: 0 2px 7px rgba(15, 23, 42, 0.22);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 12px; line-height: 1; box-sizing: border-box;
+    }
+    .m3d-landmark-label {
+      background: rgba(15, 23, 42, 0.88); color: #ffffff;
+      font: 600 9px/1.15 system-ui, -apple-system, sans-serif;
+      padding: 2px 6px; border-radius: 5px; white-space: nowrap;
+      max-width: 105px; overflow: hidden; text-overflow: ellipsis;
+      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2); pointer-events: none;
     }
   `;
   document.head.appendChild(style);
 }
 
-// ---------- Helpers ----------
 const removedMaps = new WeakSet();
 const isAlive = (m) => !!m && !removedMaps.has(m);
 
@@ -129,6 +237,49 @@ function extractCoords(d) {
   return [lat, lng];
 }
 
+function extractLandmarkCoords(lm) {
+  if (!lm) return null;
+  const lat = Number(lm.lat ?? lm.latitude ?? lm.location?.lat);
+  const lng = Number(lm.lon ?? lm.lng ?? lm.longitude ?? lm.location?.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return [lat, lng];
+}
+
+function normalizeBearing(deg) {
+  const n = Number(deg);
+  if (!Number.isFinite(n)) return 0;
+  return ((n % 360) + 360) % 360;
+}
+
+function buildLandmarkElement(lm, onClick = null) {
+  const el = document.createElement("div");
+  el.className = "m3d-landmark";
+
+  if (onClick) {
+    el.style.pointerEvents = "auto";
+    el.style.cursor = "pointer";
+    el.onclick = (e) => {
+      e.stopPropagation();
+      onClick(lm);
+    };
+  }
+
+  const badge = document.createElement("div");
+  badge.className = "m3d-landmark-badge";
+  if (lm.color) badge.style.borderColor = lm.color;
+  badge.textContent = lm.icon || "📍";
+  el.appendChild(badge);
+
+  if (lm.name) {
+    const label = document.createElement("div");
+    label.className = "m3d-landmark-label";
+    label.textContent = lm.name;
+    el.appendChild(label);
+  }
+
+  return el;
+}
+
 function buildClientElement() {
   const el = document.createElement("div");
   el.className = "m3d-client";
@@ -170,10 +321,11 @@ function buildPickupElement() {
 }
 
 function buildDriverElement(imgSrc, rotation = 0, onClick = null) {
-  const facing = getDriverIconFacing(imgSrc);
+  const facing = normalizeBearing(getDriverIconFacing(imgSrc));
+  const angle = normalizeBearing(rotation) - facing;
   const el = document.createElement("div");
   el.className = "m3d-driver";
-  
+
   if (onClick) {
     el.style.pointerEvents = "auto";
     el.style.cursor = "pointer";
@@ -186,7 +338,7 @@ function buildDriverElement(imgSrc, rotation = 0, onClick = null) {
   const img = document.createElement("img");
   img.src = imgSrc;
   img.alt = "vehicule";
-  img.style.transform = `rotate(${rotation - facing}deg)`;
+  img.style.transform = `rotate(${angle}deg)`;
   el.appendChild(img);
   return el;
 }
@@ -195,13 +347,13 @@ function syncLabel(marker, text) {
   const el = marker?.getElement();
   if (!el) return;
   let label = el.querySelector(".m3d-dest-label");
-  if (text) {
+  if (text && String(text).trim()) {
     if (!label) {
       label = document.createElement("div");
       label.className = "m3d-dest-label";
       el.appendChild(label);
     }
-    label.textContent = text;
+    label.textContent = String(text).trim();
   } else if (label) {
     label.remove();
   }
@@ -211,8 +363,12 @@ export default function MapLibreInner({
   userPos,
   destPos,
   pickupPos = null,
+  pickupLabel = "",
+  destLabel = "",
   route,
   drivers = [],
+  landmarks = [],
+  showLandmarks = false,
   recenterRequest = null,
   controlsTopOffset = 135,
   topInset = 120,
@@ -225,8 +381,10 @@ export default function MapLibreInner({
   recenterTick = 0,
   onUserMove = null,
   onDriverClick = null,
+  onLandmarkClick = null,
   routeColor = "#10b981",
   pitch = PITCH,
+  mapStyleUrl = MAP_STYLES.streets,
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
@@ -234,10 +392,17 @@ export default function MapLibreInner({
   const destMarkerRef = useRef(null);
   const pickupMarkerRef = useRef(null);
   const driverMarkersRef = useRef(new Map());
+  const landmarkMarkersRef = useRef(new Map());
+  const fallbackStepRef = useRef(0);
+  const bottomInsetRef = useRef(bottomInset);
+  bottomInsetRef.current = bottomInset;
+
+  const effectivePitch = Math.max(Number(pitch) || PITCH, PITCH);
 
   const [map, setMap] = useState(null);
   const [styleReady, setStyleReady] = useState(false);
   const [resizeTick, setResizeTick] = useState(0);
+  const [currentZoom, setCurrentZoom] = useState(15.2);
   const manualUntilRef = useRef(0);
   const lastFitRef = useRef(null);
 
@@ -251,10 +416,13 @@ export default function MapLibreInner({
   const destLng = destCoords?.[1];
   const pickLat = pickCoords?.[0];
   const pickLng = pickCoords?.[1];
-  
+
   const hasUser = Number.isFinite(userLat) && Number.isFinite(userLng);
   const hasDest = Number.isFinite(destLat) && Number.isFinite(destLng);
   const hasPickup = Number.isFinite(pickLat) && Number.isFinite(pickLng);
+
+  const resolvedDestBadge = destBadge || destLabel || (hasDest ? "Arrivée" : "");
+  const resolvedPickupBadge = pickupBadge || (hasPickup ? pickupLabel || "Récupération" : "");
 
   const userLngLatRef = useRef(null);
   const destLngLatRef = useRef(null);
@@ -262,6 +430,39 @@ export default function MapLibreInner({
   userLngLatRef.current = hasUser ? [userLng, userLat] : null;
   destLngLatRef.current = hasDest ? [destLng, destLat] : null;
   pickLngLatRef.current = hasPickup ? [pickLng, pickLat] : null;
+
+  const syncMarkersAgainstPanelHeight = useCallback(() => {
+    const m = mapRef.current;
+    if (!isAlive(m)) return;
+
+    const containerH = m.getContainer()?.clientHeight || 0;
+    const insetBottom = Math.max(0, Number(bottomInsetRef.current) || 0);
+    if (!containerH || insetBottom <= 0) return;
+
+    const limitBottom = containerH - insetBottom;
+
+    const hideableMarkers = [
+      clientMarkerRef.current,
+      ...Array.from(driverMarkersRef.current.values()),
+      ...Array.from(landmarkMarkersRef.current.values()),
+    ];
+
+    hideableMarkers.forEach((marker) => {
+      if (!marker) return;
+      const el = marker.getElement();
+      const lngLat = marker.getLngLat();
+      if (!el || !lngLat) return;
+      const pt = m.project([lngLat.lng, lngLat.lat]);
+      const isCoveredByPanel = pt.y > limitBottom;
+      el.style.display = isCoveredByPanel ? "none" : "";
+    });
+
+    [destMarkerRef.current, pickupMarkerRef.current].forEach((marker) => {
+      if (marker?.getElement()) {
+        marker.getElement().style.display = "";
+      }
+    });
+  }, []);
 
   const fitKey = (() => {
     const pts = [];
@@ -282,100 +483,195 @@ export default function MapLibreInner({
   useEffect(() => {
     ensureMarkerStyles();
     if (!containerRef.current || mapRef.current) return undefined;
+    fallbackStepRef.current = 0;
 
-    const instance = new maplibregl.Map({
+    if (MAPBOX_TOKEN) {
+      mapboxgl.accessToken = MAPBOX_TOKEN;
+    }
+
+    const startStyle = MAPBOX_TOKEN
+      ? mapStyleUrl || MAP_STYLES.streets
+      : MAP_STYLES.voyager;
+
+    const instance = new mapboxgl.Map({
       container: containerRef.current,
-      style: MAP_STYLES.voyager,
+      style: startStyle,
       center: initialCenterRef.current,
-      zoom: 14,
-      pitch: pitch,
+      zoom: 15.2,
+      pitch: effectivePitch,
+      maxPitch: 75,
       bearing: 0,
       antialias: true,
       attributionControl: false,
     });
 
-    instance.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
-    instance.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-left");
+    instance.addControl(new mapboxgl.NavigationControl({ visualizePitch: true }), "top-right");
+    instance.addControl(new mapboxgl.AttributionControl({ compact: true }), "bottom-left");
 
-    const onLoad = () => setStyleReady(true);
+    const advanceFallback = () => {
+      if (!isAlive(instance)) return;
+      if (MAPBOX_TOKEN && fallbackStepRef.current === 0) {
+        fallbackStepRef.current = 1;
+        instance.setStyle(MAP_STYLES.streets);
+      } else if (fallbackStepRef.current < 2) {
+        fallbackStepRef.current = 2;
+        instance.setStyle(MAP_STYLES.voyager);
+      }
+    };
+
+    const onLoad = () => {
+      ensure3DBuildingsLayer(instance);
+      instance.setPitch(effectivePitch);
+      setCurrentZoom(instance.getZoom());
+      setStyleReady(true);
+      syncMarkersAgainstPanelHeight();
+    };
+
+    const onStyleLoad = () => {
+      ensure3DBuildingsLayer(instance);
+      instance.setPitch(effectivePitch);
+      setStyleReady(true);
+      syncMarkersAgainstPanelHeight();
+    };
+
+    const onZoomEnd = () => {
+      if (isAlive(instance)) setCurrentZoom(instance.getZoom());
+      syncMarkersAgainstPanelHeight();
+    };
+
+    const onMoveOrResize = () => {
+      syncMarkersAgainstPanelHeight();
+    };
+
+    const onError = (e) => {
+      const status = e?.error?.status;
+      if (!status || [401, 403, 404, 429].includes(status)) {
+        advanceFallback();
+      }
+    };
+
     instance.on("load", onLoad);
+    instance.on("style.load", onStyleLoad);
+    instance.on("zoomend", onZoomEnd);
+    instance.on("move", onMoveOrResize);
+    instance.on("rotate", onMoveOrResize);
+    instance.on("pitch", onMoveOrResize);
+    instance.on("resize", onMoveOrResize);
+    instance.on("error", onError);
 
     mapRef.current = instance;
     setMap(instance);
 
     return () => {
       instance.off("load", onLoad);
+      instance.off("style.load", onStyleLoad);
+      instance.off("zoomend", onZoomEnd);
+      instance.off("move", onMoveOrResize);
+      instance.off("rotate", onMoveOrResize);
+      instance.off("pitch", onMoveOrResize);
+      instance.off("resize", onMoveOrResize);
+      instance.off("error", onError);
       removedMaps.add(instance);
       instance.remove();
       mapRef.current = null;
       setMap(null);
       setStyleReady(false);
     };
-  }, [pitch]);
+  }, [effectivePitch, mapStyleUrl, syncMarkersAgainstPanelHeight]);
+
+  useEffect(() => {
+    if (!isAlive(map)) return;
+    map.easeTo({ pitch: effectivePitch, duration: 400 });
+  }, [map, effectivePitch]);
+
+  useEffect(() => {
+    syncMarkersAgainstPanelHeight();
+  }, [bottomInset, resizeTick, syncMarkersAgainstPanelHeight]);
 
   useEffect(() => {
     if (!isAlive(map) || !hasUser) return undefined;
-    const marker = new maplibregl.Marker({ element: buildClientElement(), anchor: "center" })
+    const marker = new mapboxgl.Marker({
+      element: buildClientElement(),
+      anchor: "center",
+      pitchAlignment: "viewport",
+      rotationAlignment: "viewport",
+    })
       .setLngLat(userLngLatRef.current)
       .addTo(map);
     clientMarkerRef.current = marker;
+    syncMarkersAgainstPanelHeight();
     return () => {
       marker.remove();
       clientMarkerRef.current = null;
     };
-  }, [map, hasUser]);
+  }, [map, hasUser, syncMarkersAgainstPanelHeight]);
 
   useEffect(() => {
     if (clientMarkerRef.current && hasUser) {
       clientMarkerRef.current.setLngLat([userLng, userLat]);
+      syncMarkersAgainstPanelHeight();
     }
-  }, [map, hasUser, userLat, userLng]);
+  }, [map, hasUser, userLat, userLng, syncMarkersAgainstPanelHeight]);
 
   useEffect(() => {
     if (!isAlive(map) || !hasDest) return undefined;
-    const marker = new maplibregl.Marker({ element: buildDestElement(), anchor: "bottom" })
+    const marker = new mapboxgl.Marker({
+      element: buildDestElement(),
+      anchor: "bottom",
+      pitchAlignment: "viewport",
+      rotationAlignment: "viewport",
+    })
       .setLngLat(destLngLatRef.current)
       .addTo(map);
     destMarkerRef.current = marker;
-    syncLabel(marker, destBadge);
+    syncLabel(marker, resolvedDestBadge);
+    syncMarkersAgainstPanelHeight();
     return () => {
       marker.remove();
       destMarkerRef.current = null;
     };
-  }, [map, hasDest, destBadge]);
+  }, [map, hasDest, resolvedDestBadge, syncMarkersAgainstPanelHeight]);
 
   useEffect(() => {
     if (destMarkerRef.current && hasDest) {
       destMarkerRef.current.setLngLat([destLng, destLat]);
+      syncMarkersAgainstPanelHeight();
     }
-  }, [map, hasDest, destLat, destLng]);
+  }, [map, hasDest, destLat, destLng, syncMarkersAgainstPanelHeight]);
 
   useEffect(() => {
-    syncLabel(destMarkerRef.current, destBadge);
-  }, [map, hasDest, destBadge]);
+    syncLabel(destMarkerRef.current, resolvedDestBadge);
+  }, [map, hasDest, resolvedDestBadge]);
 
   useEffect(() => {
     if (!isAlive(map) || !hasPickup) return undefined;
-    const marker = new maplibregl.Marker({ element: buildPickupElement(), anchor: "bottom" })
+    const marker = new mapboxgl.Marker({
+      element: buildPickupElement(),
+      anchor: "bottom",
+      pitchAlignment: "viewport",
+      rotationAlignment: "viewport",
+    })
       .setLngLat(pickLngLatRef.current)
       .addTo(map);
     pickupMarkerRef.current = marker;
-    syncLabel(marker, pickupBadge);
+    syncLabel(marker, resolvedPickupBadge);
+    syncMarkersAgainstPanelHeight();
     return () => {
       marker.remove();
       pickupMarkerRef.current = null;
     };
-  }, [map, hasPickup, pickupBadge]);
+  }, [map, hasPickup, resolvedPickupBadge, syncMarkersAgainstPanelHeight]);
 
   useEffect(() => {
     if (pickupMarkerRef.current && hasPickup) {
       pickupMarkerRef.current.setLngLat([pickLng, pickLat]);
+      syncMarkersAgainstPanelHeight();
     }
-  }, [map, hasPickup, pickLat, pickLng]);
+  }, [map, hasPickup, pickLat, pickLng, syncMarkersAgainstPanelHeight]);
 
   useEffect(() => {
-    syncLabel(pickupMarkerRef.current, pickupBadge);
-  }, [map, hasPickup, pickupBadge]);
+    syncLabel(pickupMarkerRef.current, resolvedPickupBadge);
+  }, [map, hasPickup, resolvedPickupBadge]);
 
   useEffect(() => {
     if (!isAlive(map)) return;
@@ -386,24 +682,31 @@ export default function MapLibreInner({
       const coords = extractCoords(d);
       if (!coords) return;
       const iconSrc = d.iconUrl || getDriverMarkerIcon(d.typeVehicule || d.vehicleType, d.modeVtc);
-      const key = `${d.id ?? index}|${iconSrc}`;
+      const key = String(d.id ?? `drv-${index}`);
       seen.add(key);
 
+      const angle = normalizeBearing(d.rotation) - normalizeBearing(getDriverIconFacing(iconSrc));
       const existing = store.get(key);
+
       if (existing) {
         existing.setLngLat([coords[1], coords[0]]);
         const img = existing.getElement()?.querySelector("img");
-        if (img && Number.isFinite(d.rotation)) {
-          img.style.transform = `rotate(${d.rotation - getDriverIconFacing(iconSrc)}deg)`;
+        if (img) {
+          if (img.src !== iconSrc) img.src = iconSrc;
+          if (Number.isFinite(d.rotation)) {
+            img.style.transform = `rotate(${angle}deg)`;
+          }
         }
       } else {
-        const marker = new maplibregl.Marker({
+        const marker = new mapboxgl.Marker({
           element: buildDriverElement(
-            iconSrc, 
+            iconSrc,
             Number.isFinite(d.rotation) ? d.rotation : 0,
             onDriverClick ? () => onDriverClick(d) : null
           ),
           anchor: "center",
+          pitchAlignment: "viewport",
+          rotationAlignment: "viewport",
         })
           .setLngLat([coords[1], coords[0]])
           .addTo(map);
@@ -417,10 +720,91 @@ export default function MapLibreInner({
         store.delete(key);
       }
     });
-  }, [map, drivers, onDriverClick]);
+
+    syncMarkersAgainstPanelHeight();
+  }, [map, drivers, onDriverClick, syncMarkersAgainstPanelHeight]);
 
   useEffect(() => {
     const store = driverMarkersRef.current;
+    return () => {
+      store.forEach((marker) => marker.remove());
+      store.clear();
+    };
+  }, [map]);
+
+  useEffect(() => {
+    if (!isAlive(map)) return;
+    const store = landmarkMarkersRef.current;
+    const seen = new Set();
+    const showAllLandmarks = Boolean(showLandmarks) && currentZoom >= LANDMARK_MIN_ZOOM;
+
+    (landmarks || []).forEach((lm, index) => {
+      const coords = extractLandmarkCoords(lm);
+      if (!coords) return;
+      const key = String(lm.id ?? `${lm.name || "lm"}-${index}`);
+      seen.add(key);
+
+      const isSelectedPlace =
+        Boolean(showLandmarks) &&
+        ((hasDest &&
+          Math.abs(coords[0] - destLat) < 0.00015 &&
+          Math.abs(coords[1] - destLng) < 0.00015) ||
+          (hasPickup &&
+            Math.abs(coords[0] - pickLat) < 0.00015 &&
+            Math.abs(coords[1] - pickLng) < 0.00015));
+
+      const shouldShow = showAllLandmarks || isSelectedPlace;
+      const existing = store.get(key);
+
+      if (existing) {
+        existing.setLngLat([coords[1], coords[0]]);
+        const inner = existing.getElement()?.querySelector(".m3d-landmark");
+        if (inner) {
+          inner.classList.toggle("m3d-landmark--hidden", !shouldShow);
+          inner.classList.toggle("m3d-landmark--selected", isSelectedPlace);
+        }
+      } else {
+        const innerEl = buildLandmarkElement(lm, onLandmarkClick);
+        innerEl.classList.toggle("m3d-landmark--hidden", !shouldShow);
+        innerEl.classList.toggle("m3d-landmark--selected", isSelectedPlace);
+
+        const marker = new mapboxgl.Marker({
+          element: innerEl,
+          anchor: "bottom",
+          pitchAlignment: "viewport",
+          rotationAlignment: "viewport",
+        })
+          .setLngLat([coords[1], coords[0]])
+          .addTo(map);
+        store.set(key, marker);
+      }
+    });
+
+    store.forEach((marker, key) => {
+      if (!seen.has(key)) {
+        marker.remove();
+        store.delete(key);
+      }
+    });
+
+    syncMarkersAgainstPanelHeight();
+  }, [
+    map,
+    landmarks,
+    showLandmarks,
+    currentZoom,
+    hasDest,
+    destLat,
+    destLng,
+    hasPickup,
+    pickLat,
+    pickLng,
+    onLandmarkClick,
+    syncMarkersAgainstPanelHeight,
+  ]);
+
+  useEffect(() => {
+    const store = landmarkMarkersRef.current;
     return () => {
       store.forEach((marker) => marker.remove());
       store.clear();
@@ -477,7 +861,10 @@ export default function MapLibreInner({
     if (!el || typeof ResizeObserver === "undefined") return undefined;
     let first = true;
     const ro = new ResizeObserver(() => {
-      if (first) { first = false; return; }
+      if (first) {
+        first = false;
+        return;
+      }
       setResizeTick((t) => t + 1);
     });
     ro.observe(el);
@@ -486,7 +873,9 @@ export default function MapLibreInner({
 
   useEffect(() => {
     if (!isAlive(map) || !onUserMove) return undefined;
-    const handler = (e) => { if (e && e.originalEvent) onUserMove(); };
+    const handler = (e) => {
+      if (e && e.originalEvent) onUserMove();
+    };
     const events = ["dragstart", "zoomstart", "rotatestart", "pitchstart"];
     events.forEach((n) => map.on(n, handler));
     return () => events.forEach((n) => map.off(n, handler));
@@ -494,7 +883,7 @@ export default function MapLibreInner({
 
   useEffect(() => {
     if (!isAlive(map)) return;
-    const el = map.getContainer().querySelector(".maplibregl-ctrl-top-right");
+    const el = map.getContainer().querySelector(".mapboxgl-ctrl-top-right");
     if (el) el.style.marginTop = `${controlsTopOffset}px`;
   }, [map, controlsTopOffset]);
 
@@ -502,10 +891,9 @@ export default function MapLibreInner({
     if (!isAlive(map) || !Array.isArray(recenterRequest)) return;
     const [lat, lng] = recenterRequest;
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-    map.flyTo({ center: [lng, lat], zoom: 15, pitch: pitch, duration: 800 });
-  }, [map, recenterRequest, pitch]);
+    map.flyTo({ center: [lng, lat], zoom: 15.5, pitch: effectivePitch, duration: 800 });
+  }, [map, recenterRequest, effectivePitch]);
 
-  // ✅ LES DÉPENDANCES MANQUANTES ONT ÉTÉ AJOUTÉES ICI
   useEffect(() => {
     if (!isAlive(map) || !followEnabled || fitPaused || !fitKey) return undefined;
 
@@ -526,7 +914,7 @@ export default function MapLibreInner({
     }
     const padding = { top, bottom, left: SIDE_INSET, right: SIDE_INSET };
 
-    const struct = `${hasUser}|${hasPickup}|${hasDest}|${fitToDrivers ? (drivers || []).length : 0}|${pitch}`;
+    const struct = `${hasUser}|${hasPickup}|${hasDest}|${fitToDrivers ? (drivers || []).length : 0}|${effectivePitch}`;
     const insetsKey = `${Math.round(top)}|${Math.round(bottom)}|${W}x${H}`;
     const last = lastFitRef.current;
     const isFirst = !last;
@@ -548,8 +936,8 @@ export default function MapLibreInner({
       const z = map.getZoom();
       map.easeTo({
         center: pts[0],
-        zoom: isFirst || recenterForced || z < 13 ? 14 : z,
-        pitch,
+        zoom: isFirst || recenterForced || z < 14 ? 15.2 : z,
+        pitch: effectivePitch,
         bearing: 0,
         offset: [0, (top - bottom) / 2],
         duration,
@@ -557,19 +945,31 @@ export default function MapLibreInner({
       return undefined;
     }
 
-    const bounds = pts.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
-    const cam = map.cameraForBounds(bounds, { padding, maxZoom: 16 });
+    const bounds = pts.reduce((b, p) => b.extend(p), new mapboxgl.LngLatBounds(pts[0], pts[0]));
+    const cam = map.cameraForBounds(bounds, { padding, maxZoom: 16.5 });
     lastFitRef.current = { struct, insetsKey, tick: recenterTick };
 
     if (!forced && allVisible && cam && Math.abs(cam.zoom - map.getZoom()) < ZOOM_TOLERANCE) {
       return undefined;
     }
 
-    map.fitBounds(bounds, { padding, maxZoom: 16, duration, pitch, bearing: 0 });
+    map.fitBounds(bounds, { padding, maxZoom: 16.5, duration, pitch: effectivePitch, bearing: 0 });
     return undefined;
   }, [
-    map, fitKey, topInset, bottomInset, followEnabled, fitPaused, recenterTick, pitch, resizeTick, fitToDrivers,
-    hasUser, hasPickup, hasDest, drivers // ✅ Ajoutés ici pour supprimer le warning
+    map,
+    fitKey,
+    topInset,
+    bottomInset,
+    followEnabled,
+    fitPaused,
+    recenterTick,
+    effectivePitch,
+    resizeTick,
+    fitToDrivers,
+    hasUser,
+    hasPickup,
+    hasDest,
+    drivers,
   ]);
 
   return (

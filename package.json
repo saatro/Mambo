@@ -8,9 +8,11 @@
     "start": "node server.js",
     "dev": "react-scripts start",
     "build": "echo 'Build React ignoré pour le serveur backend'",
+    "build:client": "npm --prefix client run build",
     "qr": "qrcode-terminal https://192.168.1.2:4000",
     "prod": "node server.js",
     "deploy": "firebase deploy",
+    "deploy:hosting": "firebase deploy --only hosting",
     "full-deploy": "firebase deploy && node server.js"
   },
   "dependencies": {
@@ -30,6 +32,7 @@
     "firebase": "^12.6.0",
     "firebase-admin": "^13.10.0",
     "framer-motion": "^10.18.0",
+    "ioredis": "^5.11.1",
     "leaflet": "^1.9.4",
     "leaflet-routing-machine": "^3.2.12",
     "lottie-react": "^2.4.1",
