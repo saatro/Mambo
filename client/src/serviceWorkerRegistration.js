@@ -7,22 +7,20 @@ const isLocalhost = Boolean(
 );
 
 export function register(config) {
-  // ✅ Autoriser le SW en développement pour tester FCM
-  if (('serviceWorker' in navigator)) {
-    const publicUrl = new URL(process.env.PUBLIC_URL, window.location.href);
-    if (publicUrl.origin !== window.location.origin) return;
+  if (!('serviceWorker' in navigator)) return;
 
-    window.addEventListener('load', () => {
-      // Chemin vers ton fichier firebase-messaging-sw.js dans le dossier public
-      const swUrl = `${process.env.PUBLIC_URL}/firebase-messaging-sw.js`;
+  const publicUrl = new URL(process.env.PUBLIC_URL || '', window.location.href);
+  if (publicUrl.origin !== window.location.origin) return;
 
-      if (isLocalhost) {
-        checkValidServiceWorker(swUrl, config);
-      } else {
-        registerValidSW(swUrl, config);
-      }
-    });
-  }
+  window.addEventListener('load', () => {
+    const swUrl = `${process.env.PUBLIC_URL || ''}/service-worker.js`;
+
+    if (isLocalhost) {
+      checkValidServiceWorker(swUrl, config);
+    } else if (process.env.NODE_ENV === 'production') {
+      registerValidSW(swUrl, config);
+    }
+  });
 }
 
 function registerValidSW(swUrl, config) {
@@ -31,7 +29,7 @@ function registerValidSW(swUrl, config) {
     .then((registration) => {
       registration.onupdatefound = () => {
         const installingWorker = registration.installing;
-        if (installingWorker == null) return;
+        if (!installingWorker) return;
         installingWorker.onstatechange = () => {
           if (installingWorker.state === 'installed') {
             if (navigator.serviceWorker.controller) {
@@ -46,7 +44,7 @@ function registerValidSW(swUrl, config) {
       };
     })
     .catch((error) => {
-      console.error("Erreur enregistrement SW:", error);
+      console.error('Erreur enregistrement SW:', error);
     });
 }
 
@@ -54,15 +52,15 @@ function checkValidServiceWorker(swUrl, config) {
   fetch(swUrl, { headers: { 'Service-Worker': 'script' } })
     .then((response) => {
       const contentType = response.headers.get('content-type');
-      if (response.status === 404 || (contentType != null && contentType.indexOf('javascript') === -1)) {
+      if (response.status === 404 || (contentType && !contentType.includes('javascript'))) {
         navigator.serviceWorker.ready.then((registration) => {
-          registration.unregister().then(() => window.location.reload());
+          registration.unregister();
         });
       } else {
         registerValidSW(swUrl, config);
       }
     })
-    .catch(() => console.log("Mode hors ligne actif."));
+    .catch(() => console.log('Mode hors ligne actif.'));
 }
 
 export function unregister() {
