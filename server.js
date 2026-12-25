@@ -1,4 +1,4 @@
-// ==========================================
+﻿// ==========================================
 // 1. IMPORTATION DES LIBRAIRIES ET MODULES
 // ==========================================
 import makeWASocket, {
@@ -25,7 +25,7 @@ dotenv.config({ path: path.resolve(process.cwd(), ".env") });
 const app = express();
 const PORT = process.env.PORT || 10000;
 
-// 🛡️ CONFIGURATION PROXY RENDER (POUR RATE LIMIT)
+// ðŸ›¡ï¸ CONFIGURATION PROXY RENDER (POUR RATE LIMIT)
 app.set("trust proxy", 1);
 
 // ==========================================
@@ -40,7 +40,7 @@ if (!admin.apps.length) {
     admin.initializeApp({
       credential: admin.credential.cert(serviceAccount),
     });
-    console.log("✅ Firebase Admin initialisé via serviceAccountKey.json local.");
+    console.log("âœ… Firebase Admin initialisÃ© via serviceAccountKey.json local.");
   } else {
     const projectId = process.env.FIREBASE_PROJECT_ID;
     const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
@@ -51,7 +51,7 @@ if (!admin.apps.length) {
     }
 
     if (!projectId || !clientEmail || !rawPrivateKey) {
-      console.error("❌ ERREUR CRITIQUE : Identifiants Firebase introuvables.");
+      console.error("âŒ ERREUR CRITIQUE : Identifiants Firebase introuvables.");
       process.exit(1);
     }
 
@@ -62,14 +62,14 @@ if (!admin.apps.length) {
         privateKey: rawPrivateKey,
       }),
     });
-    console.log("✅ Firebase Admin initialisé via les variables d'environnement.");
+    console.log("âœ… Firebase Admin initialisÃ© via les variables d'environnement.");
   }
 }
 
 const db = admin.firestore();
 
 // ==========================================
-// 3. CONFIGURATION DE LA SÉCURITÉ ET DES CORS
+// 3. CONFIGURATION DE LA SÃ‰CURITÃ‰ ET DES CORS
 // ==========================================
 const ALLOWED_ORIGINS = (process.env.CORS_ALLOWED_ORIGINS || "")
   .split(",")
@@ -81,7 +81,7 @@ const corsOptions = {
     if (!origin) return callback(null, true);
     if (ALLOWED_ORIGINS.length === 0) return callback(null, true);
     if (ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
-    return callback(new Error(`Origine non autorisée par CORS : ${origin}`));
+    return callback(new Error(`Origine non autorisÃ©e par CORS : ${origin}`));
   },
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   allowedHeaders: ["Content-Type", "Authorization"],
@@ -92,7 +92,7 @@ app.options("*", cors(corsOptions));
 app.use(
   express.json({
     limit: "12mb",
-    // Corps brut conservé pour vérifier la signature des webhooks (HMAC)
+    // Corps brut conservÃ© pour vÃ©rifier la signature des webhooks (HMAC)
     verify: (req, _res, buf) => {
       if (req.originalUrl && req.originalUrl.startsWith("/api/webhook/")) req.rawBody = buf.toString("utf8");
     },
@@ -107,13 +107,13 @@ const limiter = rateLimit({
   legacyHeaders: false,
   message: {
     status: 429,
-    error: "Trop de requêtes effectuées depuis cette adresse IP, veuillez réessayer plus tard.",
+    error: "Trop de requÃªtes effectuÃ©es depuis cette adresse IP, veuillez rÃ©essayer plus tard.",
   },
 });
 app.use(limiter);
 
 app.get("/", (req, res) => {
-  res.status(200).send("🤖 Bot WhatsApp Mambo — Service opérationnel !");
+  res.status(200).send("ðŸ¤– Bot WhatsApp Mambo â€” Service opÃ©rationnel !");
 });
 
 app.get("/health", (req, res) => {
@@ -148,7 +148,7 @@ function sendAndroidApk(res, isHead = false) {
 
   const stream = fs.createReadStream(APK_FILE_PATH);
   stream.on("error", (err) => {
-    console.error("❌ [APK Stream Error] :", err.message);
+    console.error("âŒ [APK Stream Error] :", err.message);
     if (!res.headersSent) {
       res.status(500).json({ success: false, error: "Erreur de lecture de l'APK." });
     } else {
@@ -180,7 +180,7 @@ app.get("/apk", (_req, res) => {
 async function verifyFirebaseToken(req, res, next) {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return res.status(401).json({ success: false, error: "Accès non autorisé. Token manquant." });
+    return res.status(401).json({ success: false, error: "AccÃ¨s non autorisÃ©. Token manquant." });
   }
   const token = authHeader.split(" ")[1];
   try {
@@ -188,16 +188,16 @@ async function verifyFirebaseToken(req, res, next) {
     req.user = decodedToken;
     next();
   } catch (error) {
-    return res.status(403).json({ success: false, error: "Token invalide ou expiré." });
+    return res.status(403).json({ success: false, error: "Token invalide ou expirÃ©." });
   }
 }
 
 // ==========================================
-// ROUTE EXTRACTION CNI VIA GEMINI (SÉCURISÉE)
+// ROUTE EXTRACTION CNI VIA GEMINI (SÃ‰CURISÃ‰E)
 // ==========================================
 app.post("/api/extract-cni", verifyFirebaseToken, async (req, res) => {
   try {
-    console.log("[CNI] Requête reçue pour extraction.");
+    console.log("[CNI] RequÃªte reÃ§ue pour extraction.");
     const { imageBase64, mimeType } = req.body;
 
     if (!imageBase64) {
@@ -216,18 +216,18 @@ app.post("/api/extract-cni", verifyFirebaseToken, async (req, res) => {
       process.env.REACT_APP_GEMINI_API_KEY;
 
     if (!apiKey) {
-      console.error("[CNI] ❌ Clé API Gemini absente des variables d'environnement.");
-      return res.status(500).json({ success: false, error: "Clé API Gemini non configurée sur le serveur." });
+      console.error("[CNI] âŒ ClÃ© API Gemini absente des variables d'environnement.");
+      return res.status(500).json({ success: false, error: "ClÃ© API Gemini non configurÃ©e sur le serveur." });
     }
 
     const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
 
     const promptText =
-      "Tu es un système OCR expert en documents d'identité officiels (CNI) pour la Côte d'Ivoire. " +
-      "Analyse scrupuleusement cette image. Trouve le NOM de famille et les PRÉNOMS. " +
-      "Ne devine rien, n'invente aucun nom. Réponds STRICTEMENT au format texte brut avec uniquement le nom complet en majuscules (ex: DUGUY KOUASSI JEAN). " +
-      "S'il y a un doute, prends les lignes indiquées sur la carte.";
+      "Tu es un systÃ¨me OCR expert en documents d'identitÃ© officiels (CNI) pour la CÃ´te d'Ivoire. " +
+      "Analyse scrupuleusement cette image. Trouve le NOM de famille et les PRÃ‰NOMS. " +
+      "Ne devine rien, n'invente aucun nom. RÃ©ponds STRICTEMENT au format texte brut avec uniquement le nom complet en majuscules (ex: DUGUY KOUASSI JEAN). " +
+      "S'il y a un doute, prends les lignes indiquÃ©es sur la carte.";
 
     const response = await fetch(endpoint, {
       method: "POST",
@@ -254,20 +254,20 @@ app.post("/api/extract-cni", verifyFirebaseToken, async (req, res) => {
     const data = await response.json();
 
     if (!response.ok) {
-      console.error("❌ Erreur Gemini API Backend:", data);
+      console.error("âŒ Erreur Gemini API Backend:", data);
       throw new Error(data.error?.message || "Erreur lors de l'analyse par Gemini.");
     }
 
     const extractedText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
     res.status(200).json({ success: true, text: extractedText });
   } catch (err) {
-    console.error("❌ Erreur Route /api/extract-cni:", err.message);
+    console.error("âŒ Erreur Route /api/extract-cni:", err.message);
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
 // ==========================================
-// 2.C. VÉRIFICATION DU NUMÉRO WHATSAPP (ROUTES APP)
+// 2.C. VÃ‰RIFICATION DU NUMÃ‰RO WHATSAPP (ROUTES APP)
 // ==========================================
 const verifyStatusLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -276,13 +276,13 @@ const verifyStatusLimiter = rateLimit({
   validate: false,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { success: false, code: "RATE_LIMIT", error: "Trop de requêtes, patientez un instant." },
+  message: { success: false, code: "RATE_LIMIT", error: "Trop de requÃªtes, patientez un instant." },
 });
 
 const verifyFail = (res, status, code, error, extra = {}) =>
   res.status(status).json({ success: false, code, error, ...extra });
 
-// 1) L'app demande une référence à envoyer au bot.
+// 1) L'app demande une rÃ©fÃ©rence Ã  envoyer au bot.
 app.post("/api/verify/start", verifyFirebaseToken, async (req, res) => {
   try {
     const uid = req.user.uid;
@@ -294,7 +294,7 @@ app.post("/api/verify/start", verifyFirebaseToken, async (req, res) => {
 
     const declaredLocal = toLocalCiPhone(u.telephone || u.phone || u.telephoneE164);
     if (!declaredLocal || declaredLocal.length !== 10) {
-      return verifyFail(res, 400, "BAD_PHONE", "Le numéro enregistré sur ce compte est invalide. Contactez l'assistance.");
+      return verifyFail(res, 400, "BAD_PHONE", "Le numÃ©ro enregistrÃ© sur ce compte est invalide. Contactez l'assistance.");
     }
 
     const vRef = db.collection("wa_verifications").doc(uid);
@@ -324,7 +324,7 @@ app.post("/api/verify/start", verifyFirebaseToken, async (req, res) => {
       count = 0;
     }
     if (count >= VERIFY_MAX_STARTS_PER_HOUR) {
-      return verifyFail(res, 429, "TOO_MANY_STARTS", "Trop de tentatives. Réessayez dans une heure.");
+      return verifyFail(res, 429, "TOO_MANY_STARTS", "Trop de tentatives. RÃ©essayez dans une heure.");
     }
 
     let ref = generateVerifyRef();
@@ -349,12 +349,12 @@ app.post("/api/verify/start", verifyFirebaseToken, async (req, res) => {
 
     return res.status(200).json(buildPayload(ref, refExpiresAtMs));
   } catch (err) {
-    console.error("❌ /api/verify/start :", err.message);
-    return verifyFail(res, 500, "SERVER", "Erreur serveur. Réessayez.");
+    console.error("âŒ /api/verify/start :", err.message);
+    return verifyFail(res, 500, "SERVER", "Erreur serveur. RÃ©essayez.");
   }
 });
 
-// 2) L'app demande où en est la vérification (le bot a-t-il envoyé le code ?).
+// 2) L'app demande oÃ¹ en est la vÃ©rification (le bot a-t-il envoyÃ© le code ?).
 app.get("/api/verify/status", verifyFirebaseToken, verifyStatusLimiter, async (req, res) => {
   try {
     const uid = req.user.uid;
@@ -373,12 +373,12 @@ app.get("/api/verify/status", verifyFirebaseToken, verifyStatusLimiter, async (r
       codeExpiresAt: v?.codeExpiresAtMs || null,
     });
   } catch (err) {
-    console.error("❌ /api/verify/status :", err.message);
+    console.error("âŒ /api/verify/status :", err.message);
     return verifyFail(res, 500, "SERVER", "Erreur serveur.");
   }
 });
 
-// 3) L'app envoie le code reçu sur WhatsApp.
+// 3) L'app envoie le code reÃ§u sur WhatsApp.
 app.post("/api/verify/confirm", verifyFirebaseToken, async (req, res) => {
   try {
     const uid = req.user.uid;
@@ -433,30 +433,30 @@ app.post("/api/verify/confirm", verifyFirebaseToken, async (req, res) => {
     if (result.ok) return res.status(200).json({ success: true, verified: true });
 
     const MESSAGES = {
-      NO_SESSION: [400, "Aucune vérification en cours. Relancez-la."],
-      NO_CODE: [409, "Le bot n'a pas encore envoyé de code. Envoyez le message WhatsApp puis patientez quelques secondes."],
-      EXPIRED: [410, "Ce code a expiré. Relancez la vérification."],
-      LOCKED: [423, "Trop d'essais. Relancez la vérification pour obtenir un nouveau code."],
+      NO_SESSION: [400, "Aucune vÃ©rification en cours. Relancez-la."],
+      NO_CODE: [409, "Le bot n'a pas encore envoyÃ© de code. Envoyez le message WhatsApp puis patientez quelques secondes."],
+      EXPIRED: [410, "Ce code a expirÃ©. Relancez la vÃ©rification."],
+      LOCKED: [423, "Trop d'essais. Relancez la vÃ©rification pour obtenir un nouveau code."],
       BAD_CODE: [400, "Code incorrect."],
       NO_USER: [404, "Compte introuvable."],
-      PHONE_TAKEN: [409, "Ce numéro est déjà vérifié sur un autre compte."],
-      PHONE_CHANGED: [409, "Le numéro du compte a changé. Relancez la vérification."],
+      PHONE_TAKEN: [409, "Ce numÃ©ro est dÃ©jÃ  vÃ©rifiÃ© sur un autre compte."],
+      PHONE_CHANGED: [409, "Le numÃ©ro du compte a changÃ©. Relancez la vÃ©rification."],
     };
-    const [status, message] = MESSAGES[result.error] || [400, "Vérification impossible."];
+    const [status, message] = MESSAGES[result.error] || [400, "VÃ©rification impossible."];
     return verifyFail(res, status, result.error, message, result.left != null ? { attemptsLeft: result.left } : {});
   } catch (err) {
-    console.error("❌ /api/verify/confirm :", err.message);
-    return verifyFail(res, 500, "SERVER", "Erreur serveur. Réessayez.");
+    console.error("âŒ /api/verify/confirm :", err.message);
+    return verifyFail(res, 500, "SERVER", "Erreur serveur. RÃ©essayez.");
   }
 });
 
-// 4) Correction d'un numéro saisi par erreur à l'inscription (uniquement tant que le compte n'est pas vérifié).
+// 4) Correction d'un numÃ©ro saisi par erreur Ã  l'inscription (uniquement tant que le compte n'est pas vÃ©rifiÃ©).
 app.post("/api/verify/change-phone", verifyFirebaseToken, async (req, res) => {
   try {
     const uid = req.user.uid;
     const newLocal = toLocalCiPhone(req.body?.newPhone);
     if (!/^0\d{9}$/.test(newLocal)) {
-      return verifyFail(res, 400, "BAD_PHONE", "Numéro invalide (10 chiffres, ex : 0707070707).");
+      return verifyFail(res, 400, "BAD_PHONE", "NumÃ©ro invalide (10 chiffres, ex : 0707070707).");
     }
     const newE164 = `225${newLocal}`;
 
@@ -467,14 +467,14 @@ app.post("/api/verify/change-phone", verifyFirebaseToken, async (req, res) => {
     const u = userSnap.data();
 
     if (u.phoneVerified === true) {
-      return verifyFail(res, 409, "ALREADY_VERIFIED", "Ce numéro est déjà vérifié et ne peut plus être modifié ici.");
+      return verifyFail(res, 409, "ALREADY_VERIFIED", "Ce numÃ©ro est dÃ©jÃ  vÃ©rifiÃ© et ne peut plus Ãªtre modifiÃ© ici.");
     }
     if (u.method !== "pattern") {
-      return verifyFail(res, 400, "NOT_PATTERN", "Ce compte ne se connecte pas par schéma. Contactez l'assistance.");
+      return verifyFail(res, 400, "NOT_PATTERN", "Ce compte ne se connecte pas par schÃ©ma. Contactez l'assistance.");
     }
 
     const oldLocal = toLocalCiPhone(u.telephone || u.phone || u.telephoneE164);
-    if (oldLocal === newLocal) return verifyFail(res, 400, "SAME_PHONE", "C'est déjà le numéro de ce compte.");
+    if (oldLocal === newLocal) return verifyFail(res, 400, "SAME_PHONE", "C'est dÃ©jÃ  le numÃ©ro de ce compte.");
 
     const now = Date.now();
     const ex = vSnap.exists ? vSnap.data() : {};
@@ -484,7 +484,7 @@ app.post("/api/verify/change-phone", verifyFirebaseToken, async (req, res) => {
       wStart = now;
       changes = 0;
     }
-    if (changes >= 5) return verifyFail(res, 429, "TOO_MANY_CHANGES", "Trop de changements aujourd'hui. Réessayez demain.");
+    if (changes >= 5) return verifyFail(res, 429, "TOO_MANY_CHANGES", "Trop de changements aujourd'hui. RÃ©essayez demain.");
 
     const [a, b, c, idx, ident] = await Promise.all([
       db.collection("users").where("telephone", "==", newLocal).limit(1).get(),
@@ -495,7 +495,7 @@ app.post("/api/verify/change-phone", verifyFirebaseToken, async (req, res) => {
     ]);
     const takenBy = [...a.docs, ...b.docs, ...c.docs].find((d) => d.id !== uid);
     if (takenBy || (idx.exists && idx.data().uid !== uid) || (ident.exists && ident.data().uid !== uid)) {
-      return verifyFail(res, 409, "PHONE_TAKEN", "Ce numéro est déjà associé à un compte.");
+      return verifyFail(res, 409, "PHONE_TAKEN", "Ce numÃ©ro est dÃ©jÃ  associÃ© Ã  un compte.");
     }
 
     const oldE164 = `225${oldLocal}`;
@@ -535,22 +535,23 @@ app.post("/api/verify/change-phone", verifyFirebaseToken, async (req, res) => {
 
     return res.status(200).json({ success: true, oldPhone: oldLocal, newPhone: newLocal });
   } catch (err) {
-    console.error("❌ /api/verify/change-phone :", err.message);
-    return verifyFail(res, 500, "SERVER", "Erreur serveur. Réessayez.");
+    console.error("âŒ /api/verify/change-phone :", err.message);
+    return verifyFail(res, 500, "SERVER", "Erreur serveur. RÃ©essayez.");
   }
 });
 
-// Connexion par schéma vérifiée par le serveur (voir patternAuth.js)
+// Connexion par schÃ©ma vÃ©rifiÃ©e par le serveur (voir patternAuth.js)
 registerPatternAuth(app, { admin, db, verifyFirebaseToken });
 
-// Paiement des commandes par SasPay (checkout hébergé + webhook signé)
+// Paiement des commandes par SasPay (checkout hÃ©bergÃ© + webhook signÃ©)
 registerSaspay(app, { admin, db, verifyFirebaseToken });
 
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`🚀 Serveur HTTP démarré sur le port ${PORT}`);
-  // En local, DISABLE_WHATSAPP=true évite d'entrer en conflit avec la session de production (Render)
-  if (process.env.DISABLE_WHATSAPP === "true") {
-    console.log("⏸️ WhatsApp désactivé sur cette instance (DISABLE_WHATSAPP=true).");
+  const role = (process.env.SERVICE_ROLE || "web").toLowerCase();
+  const whatsappDisabled = process.env.DISABLE_WHATSAPP === "true" || role === "web";
+  if (whatsappDisabled) {
+    console.log(`⏸️ WhatsApp non démarré sur le service HTTP (SERVICE_ROLE=${role}).`);
     return;
   }
   setTimeout(() => {
@@ -565,7 +566,7 @@ async function safeSendMessage(sock, jid, content) {
   try {
     return await sock.sendMessage(jid, content);
   } catch (err) {
-    console.error(`[WHATSAPP SEND ERROR] ❌ Échec envoi vers ${jid} :`, err.message);
+    console.error(`[WHATSAPP SEND ERROR] âŒ Ã‰chec envoi vers ${jid} :`, err.message);
     throw err;
   }
 }
@@ -658,7 +659,7 @@ function toLocalCiPhone(raw) {
 }
 
 // ==========================================
-// VÉRIFICATION DU NUMÉRO WHATSAPP (ANTI FAUX NUMÉROS)
+// VÃ‰RIFICATION DU NUMÃ‰RO WHATSAPP (ANTI FAUX NUMÃ‰ROS)
 // ==========================================
 // <verify-helpers>
 const WA_BOT_NUMBER = String(process.env.WA_BOT_NUMBER || "2250778073456").replace(/\D/g, "");
@@ -725,8 +726,8 @@ function isLivreurRoleName(role) {
 
 function maskPhone(local) {
   const d = String(local || "");
-  if (d.length < 6) return "••••";
-  return d.slice(0, 2) + "•".repeat(d.length - 4) + d.slice(-2);
+  if (d.length < 6) return "â€¢â€¢â€¢â€¢";
+  return d.slice(0, 2) + "â€¢".repeat(d.length - 4) + d.slice(-2);
 }
 
 async function resolveSenderPhone(sock, msg) {
@@ -754,7 +755,7 @@ async function resolveSenderPhone(sock, msg) {
 }
 // </verify-helpers>
 
-// Reçoit un message WhatsApp ; renvoie true si c'était un message de vérification (déjà traité).
+// ReÃ§oit un message WhatsApp ; renvoie true si c'Ã©tait un message de vÃ©rification (dÃ©jÃ  traitÃ©).
 async function handlePhoneVerificationMessage(sock, msg) {
   const remoteJid = msg.key.remoteJid;
   const ref = extractVerifyRef(extractMessageText(msg));
@@ -764,7 +765,7 @@ async function handlePhoneVerificationMessage(sock, msg) {
 
   const snap = await db.collection("wa_verifications").where("ref", "==", ref).limit(1).get();
   if (snap.empty) {
-    await reply("❌ Code de vérification inconnu ou expiré.\n\nRouvrez l'application Mambo pour en obtenir un nouveau.");
+    await reply("âŒ Code de vÃ©rification inconnu ou expirÃ©.\n\nRouvrez l'application Mambo pour en obtenir un nouveau.");
     return true;
   }
 
@@ -774,11 +775,11 @@ async function handlePhoneVerificationMessage(sock, msg) {
   const now = Date.now();
 
   if (v.status === "verified") {
-    await reply("✅ Votre numéro est déjà vérifié. Retournez dans l'application Mambo.");
+    await reply("âœ… Votre numÃ©ro est dÃ©jÃ  vÃ©rifiÃ©. Retournez dans l'application Mambo.");
     return true;
   }
   if (now > (v.refExpiresAtMs || 0)) {
-    await reply("⌛ Ce code de vérification a expiré.\n\nRouvrez l'application Mambo pour en obtenir un nouveau.");
+    await reply("âŒ› Ce code de vÃ©rification a expirÃ©.\n\nRouvrez l'application Mambo pour en obtenir un nouveau.");
     return true;
   }
   if (v.codeSentAtMs && now - v.codeSentAtMs < VERIFY_RESEND_MIN_MS) {
@@ -787,7 +788,7 @@ async function handlePhoneVerificationMessage(sock, msg) {
 
   const userSnap = await db.collection("users").doc(uid).get();
   if (!userSnap.exists) {
-    await reply("⚠️ Compte introuvable. Contactez l'assistance Mambo.");
+    await reply("âš ï¸ Compte introuvable. Contactez l'assistance Mambo.");
     return true;
   }
   const u = userSnap.data();
@@ -795,25 +796,25 @@ async function handlePhoneVerificationMessage(sock, msg) {
 
   const senderDigits = await resolveSenderPhone(sock, msg);
   if (!senderDigits) {
-    console.warn(`[Vérif] Numéro de l'expéditeur illisible (jid=${remoteJid}) pour uid=${uid}`);
+    console.warn(`[VÃ©rif] NumÃ©ro de l'expÃ©diteur illisible (jid=${remoteJid}) pour uid=${uid}`);
     await reply(
-      "⚠️ Nous n'avons pas pu lire votre numéro WhatsApp.\n\nRéessayez depuis le téléphone dont le numéro est celui de votre compte, ou contactez l'assistance Mambo."
+      "âš ï¸ Nous n'avons pas pu lire votre numÃ©ro WhatsApp.\n\nRÃ©essayez depuis le tÃ©lÃ©phone dont le numÃ©ro est celui de votre compte, ou contactez l'assistance Mambo."
     );
     return true;
   }
   const senderLocal = toLocalCiPhone(senderDigits);
 
   if (!declaredLocal || senderLocal !== declaredLocal) {
-    console.warn(`[Vérif] Numéro différent pour uid=${uid} (compte=${maskPhone(declaredLocal)} / WhatsApp=${maskPhone(senderLocal)})`);
+    console.warn(`[VÃ©rif] NumÃ©ro diffÃ©rent pour uid=${uid} (compte=${maskPhone(declaredLocal)} / WhatsApp=${maskPhone(senderLocal)})`);
     await reply(
-      `⚠️ Ce numéro WhatsApp ne correspond pas à celui de votre compte Mambo (${maskPhone(declaredLocal)}).\n\nEnvoyez le message depuis le WhatsApp du numéro utilisé à l'inscription.`
+      `âš ï¸ Ce numÃ©ro WhatsApp ne correspond pas Ã  celui de votre compte Mambo (${maskPhone(declaredLocal)}).\n\nEnvoyez le message depuis le WhatsApp du numÃ©ro utilisÃ© Ã  l'inscription.`
     );
     return true;
   }
 
   const idSnap = await db.collection("wa_identities").doc(senderLocal).get();
   if (idSnap.exists && idSnap.data().uid !== uid) {
-    await reply("⚠️ Ce numéro WhatsApp est déjà vérifié sur un autre compte Mambo. Contactez l'assistance.");
+    await reply("âš ï¸ Ce numÃ©ro WhatsApp est dÃ©jÃ  vÃ©rifiÃ© sur un autre compte Mambo. Contactez l'assistance.");
     return true;
   }
 
@@ -831,7 +832,7 @@ async function handlePhoneVerificationMessage(sock, msg) {
   });
 
   await reply(
-    `🔐 *Mambo* — votre code de vérification : *${code}*\n\nSaisissez-le dans l'application. Valable 10 minutes.\nNe le communiquez à personne.`
+    `ðŸ” *Mambo* â€” votre code de vÃ©rification : *${code}*\n\nSaisissez-le dans l'application. Valable 10 minutes.\nNe le communiquez Ã  personne.`
   );
   return true;
 }
@@ -903,7 +904,7 @@ async function useFirestoreAuthState(db, collectionName = "mambo_whatsapp_sessio
 }
 
 // ==========================================
-// 5. VOIE ALTERNATIVE : TRAITEMENT & REÇUS WAVE (IA GEMINI)
+// 5. VOIE ALTERNATIVE : TRAITEMENT & REÃ‡US WAVE (IA GEMINI)
 // ==========================================
 const PASS_FREE_PRICES = {
   abidjan: { h12: 2000, h24: 5000 },
@@ -946,18 +947,18 @@ async function callGeminiReceiptVerification({ base64Image, merchantAttendu, mon
   const amountHint =
     montantAttendu != null && montantAttendu !== "" ? Number(montantAttendu) : null;
 
-  const systemPrompt = `Tu es un contrôleur de sécurité strict pour l'application Mambo (Côte d'Ivoire).
-Tu analyses UNIQUEMENT des captures d'écran de reçus de paiement WAVE (application mobile Money Wave).
+  const systemPrompt = `Tu es un contrÃ´leur de sÃ©curitÃ© strict pour l'application Mambo (CÃ´te d'Ivoire).
+Tu analyses UNIQUEMENT des captures d'Ã©cran de reÃ§us de paiement WAVE (application mobile Money Wave).
 
-RÈGLES ABSOLUES :
-1. Le document DOIT être un reçu Wave officiel (logo Wave, structure standard Wave CI).
-2. Le statut de la transaction DOIT être "Complété", "Réussi", "Success", "Completed" ou équivalent positif.
-3. Extrais le montant exact payé (en FCFA, nombre entier).
+RÃˆGLES ABSOLUES :
+1. Le document DOIT Ãªtre un reÃ§u Wave officiel (logo Wave, structure standard Wave CI).
+2. Le statut de la transaction DOIT Ãªtre "ComplÃ©tÃ©", "RÃ©ussi", "Success", "Completed" ou Ã©quivalent positif.
+3. Extrais le montant exact payÃ© (en FCFA, nombre entier).
 4. Extrais l'identifiant de transaction Wave (Transaction ID, Ref, ID, ou code unique).
 5. Extrais le nom du marchand / destinataire si visible.
-6. Si ce n'est PAS un reçu Wave, ou statut non réussi, ou image floue/tronquée, isValid = false.
+6. Si ce n'est PAS un reÃ§u Wave, ou statut non rÃ©ussi, ou image floue/tronquÃ©e, isValid = false.
 
-Réponds UNIQUEMENT avec un JSON valide, sans markdown :
+RÃ©ponds UNIQUEMENT avec un JSON valide, sans markdown :
 {
   "isValid": boolean,
   "transactionId": "string ou null",
@@ -976,7 +977,7 @@ Réponds UNIQUEMENT avec un JSON valide, sans markdown :
 }
 
 Marchand attendu : ${merchantHint}
-Montant attendu : ${amountHint != null ? amountHint : "non spécifié (extraire le montant visible)"}
+Montant attendu : ${amountHint != null ? amountHint : "non spÃ©cifiÃ© (extraire le montant visible)"}
 isAmountCorrect = true si montant extrait == montant attendu (quand fourni), sinon true si montant > 0 visible.`;
 
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
@@ -1006,7 +1007,7 @@ isAmountCorrect = true si montant extrait == montant attendu (quand fourni), sin
     });
 
     if (!response.ok) {
-      throw new Error(`Erreur API Gemini (${response.status}). Renvoyez une capture nette du reçu Wave.`);
+      throw new Error(`Erreur API Gemini (${response.status}). Renvoyez une capture nette du reÃ§u Wave.`);
     }
 
     const json = await response.json();
@@ -1014,13 +1015,13 @@ isAmountCorrect = true si montant extrait == montant attendu (quand fourni), sin
     rawText = (Array.isArray(parts) && parts.map((p) => p.text || "").join("")) || json?.candidates?.[0]?.content?.parts?.[0]?.text || "";
 
     if (!rawText) {
-      throw new Error("Réponse IA vide. Renvoyez une capture nette du reçu Wave.");
+      throw new Error("RÃ©ponse IA vide. Renvoyez une capture nette du reÃ§u Wave.");
     }
   } catch (fetchErr) {
     if (fetchErr.message && (fetchErr.message.includes("Gemini") || fetchErr.message.includes("IA"))) {
       throw fetchErr;
     }
-    throw new Error("Impossible de contacter le service de vérification IA. Réessayez.");
+    throw new Error("Impossible de contacter le service de vÃ©rification IA. RÃ©essayez.");
   }
 
   let parsed;
@@ -1031,7 +1032,7 @@ isAmountCorrect = true si montant extrait == montant attendu (quand fourni), sin
     }
     parsed = JSON.parse(cleaned);
   } catch (_) {
-    throw new Error("L'IA n'a pas pu lire le reçu de façon fiable. Envoyez une capture complète depuis Wave.");
+    throw new Error("L'IA n'a pas pu lire le reÃ§u de faÃ§on fiable. Envoyez une capture complÃ¨te depuis Wave.");
   }
 
   const checklist = {
@@ -1070,7 +1071,7 @@ isAmountCorrect = true si montant extrait == montant attendu (quand fourni), sin
     buyerPhone: parsed?.buyerPhone || "",
     merchantName: parsed?.merchantName || null,
     checklist,
-    rejectionReason: parsed?.rejectionReason || (!amountMatches ? `montant extrait (${detectedAmount}) ≠ commande (${amountHint})` : null),
+    rejectionReason: parsed?.rejectionReason || (!amountMatches ? `montant extrait (${detectedAmount}) â‰  commande (${amountHint})` : null),
   };
 }
 
@@ -1183,7 +1184,7 @@ async function processClientOrderPaymentAtomique({ clientId, clientName, amount,
         paymentStatus: "payment_validated",
         paymentValidatedAt: admin.firestore.FieldValue.serverTimestamp(),
         paymentTransactionId: transactionId,
-        inAppMessage: `✅ Paiement de votre commande (${itemName} - ${boutiqueNom}) validé avec succès !`,
+        inAppMessage: `âœ… Paiement de votre commande (${itemName} - ${boutiqueNom}) validÃ© avec succÃ¨s !`,
         inAppMessageRead: false,
         inAppMessageAt: admin.firestore.FieldValue.serverTimestamp(),
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -1194,8 +1195,8 @@ async function processClientOrderPaymentAtomique({ clientId, clientName, amount,
   if (clientId && orderId) {
     await sendInAppNotification({
       userId: clientId,
-      title: "Commande enregistrée",
-      body: `Votre commande #${orderDetails?.orderId || orderId} a bien été enregistrée et payée. Mambo vous informera de l'évolution de votre livraison.`,
+      title: "Commande enregistrÃ©e",
+      body: `Votre commande #${orderDetails?.orderId || orderId} a bien Ã©tÃ© enregistrÃ©e et payÃ©e. Mambo vous informera de l'Ã©volution de votre livraison.`,
       type: "order_created",
       orderId,
     });
@@ -1206,14 +1207,14 @@ async function processClientOrderPaymentAtomique({ clientId, clientName, amount,
     const vendeurPhone = orderDetails?.telephoneVendeur || orderDetails?.vendorPhone;
     await sendInAppNotification({
       userId: vendeurId,
-      title: `💰 Paiement reçu — ${boutiqueNom}`,
-      body: `Le client ${clientName} a réglé ${amount} F pour "${itemName}". Consultez votre tableau de bord.`,
+      title: `ðŸ’° Paiement reÃ§u â€” ${boutiqueNom}`,
+      body: `Le client ${clientName} a rÃ©glÃ© ${amount} F pour "${itemName}". Consultez votre tableau de bord.`,
       type: "vendeur_order_paid",
       orderId: orderId || null,
       extra: { vendeurPhone: vendeurPhone || null, vendeurId },
     });
     if (sock) {
-      await sendWhatsAppToVendor(sock, vendeurId, `🔔 *💰 Paiement reçu — ${boutiqueNom}*\n\nLe client ${clientName} a réglé ${amount} F pour "${itemName}". Consultez votre tableau de bord.`);
+      await sendWhatsAppToVendor(sock, vendeurId, `ðŸ”” *ðŸ’° Paiement reÃ§u â€” ${boutiqueNom}*\n\nLe client ${clientName} a rÃ©glÃ© ${amount} F pour "${itemName}". Consultez votre tableau de bord.`);
     }
   }
 }
@@ -1246,7 +1247,7 @@ async function processClientCommissionAtomique({ clientId, clientName, amount, t
         commissionPaidAt: admin.firestore.FieldValue.serverTimestamp(),
         commissionTransactionId: transactionId,
         status: "ready_for_pickup",
-        inAppMessage: "✅ Commission coursier validée. Passation autorisée.",
+        inAppMessage: "âœ… Commission coursier validÃ©e. Passation autorisÃ©e.",
         inAppMessageRead: false,
         inAppMessageAt: admin.firestore.FieldValue.serverTimestamp(),
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -1275,7 +1276,7 @@ async function processClientCommissionAtomique({ clientId, clientName, amount, t
 }
 
 // ==========================================
-// 6. RELAIS WHATSAPP ET ÉCOUTE DES COURSES (CORRIGÉS)
+// 6. RELAIS WHATSAPP ET Ã‰COUTE DES COURSES (CORRIGÃ‰S)
 // ==========================================
 let isRelayActive = false;
 let isCourseListenerActive = false;
@@ -1303,7 +1304,7 @@ function startInAppToWhatsAppRelay(sock) {
             if (REQUIRE_VERIFIED_FOR_LIVREUR_RELAY && isLivreurRoleName(userData.role) && userData.phoneVerified !== true) {
               await db.collection("inAppMessages").doc(docId).update({
                 whatsappRelayed: true,
-                whatsappRelayError: "Numéro non vérifié",
+                whatsappRelayError: "NumÃ©ro non vÃ©rifiÃ©",
                 whatsappRelayedAt: admin.firestore.FieldValue.serverTimestamp(),
               });
               return;
@@ -1322,16 +1323,16 @@ function startInAppToWhatsAppRelay(sock) {
           }
 
           if (targetJid) {
-            await safeSendMessage(sock, targetJid, { text: `🔔 *${title || "Mambo"}*\n\n${msgBody}` });
+            await safeSendMessage(sock, targetJid, { text: `ðŸ”” *${title || "Mambo"}*\n\n${msgBody}` });
             await db.collection("inAppMessages").doc(docId).update({
               whatsappRelayed: true,
               whatsappRelayedAt: admin.firestore.FieldValue.serverTimestamp(),
             });
           } else {
-            console.warn(`[Relais] Impossible d'envoyer à ${receiverId} : aucun numéro.`);
+            console.warn(`[Relais] Impossible d'envoyer Ã  ${receiverId} : aucun numÃ©ro.`);
             await db.collection("inAppMessages").doc(docId).update({
               whatsappRelayed: true,
-              whatsappRelayError: "Numéro introuvable",
+              whatsappRelayError: "NumÃ©ro introuvable",
               whatsappRelayedAt: admin.firestore.FieldValue.serverTimestamp(),
             });
           }
@@ -1347,7 +1348,7 @@ function startInAppToWhatsAppRelay(sock) {
     });
 }
 
-// ✅ ÉCOUTEUR DE STATUT DES COURSES (Big Brother)
+// âœ… Ã‰COUTEUR DE STATUT DES COURSES (Big Brother)
 const courseStatusCache = new Map();
 
 function listenToCourseStatusChanges() {
@@ -1375,17 +1376,17 @@ function listenToCourseStatusChanges() {
       let body = "";
 
       if (currentStatus === "accepted") {
-        title = "Livreur trouvé !";
-        body = "Votre livreur a accepté la course et se dirige vers le point de ramassage.";
+        title = "Livreur trouvÃ© !";
+        body = "Votre livreur a acceptÃ© la course et se dirige vers le point de ramassage.";
       } else if (currentStatus === "in_transit") {
-        title = "Colis en route 🚚";
-        body = "Votre livreur a récupéré votre colis et est en route vers la destination.";
+        title = "Colis en route ðŸšš";
+        body = "Votre livreur a rÃ©cupÃ©rÃ© votre colis et est en route vers la destination.";
       } else if (currentStatus === "arrived_at_client") {
-        title = "Livreur arrivé 📍";
-        body = "Votre livreur est arrivé à destination avec votre colis.";
+        title = "Livreur arrivÃ© ðŸ“";
+        body = "Votre livreur est arrivÃ© Ã  destination avec votre colis.";
       } else if (currentStatus === "completed") {
-        title = "Livraison terminée ✅";
-        body = "Votre commande a été livrée avec succès. Merci d'avoir choisi Mambo !";
+        title = "Livraison terminÃ©e âœ…";
+        body = "Votre commande a Ã©tÃ© livrÃ©e avec succÃ¨s. Merci d'avoir choisi Mambo !";
       }
 
       if (title && body) {
@@ -1435,9 +1436,9 @@ async function connectToWhatsApp() {
         setTimeout(async () => {
           try {
             const code = await sock.requestPairingCode(phoneNumber);
-            console.log(`\n🔑 CODE D'APPAIRAGE WHATSAPP BUSINESS : ${code}\n`);
+            console.log(`\nðŸ”‘ CODE D'APPAIRAGE WHATSAPP BUSINESS : ${code}\n`);
           } catch (err) {
-            console.error("Erreur génération code d'appairage :", err.message);
+            console.error("Erreur gÃ©nÃ©ration code d'appairage :", err.message);
           }
         }, 3000);
       }
@@ -1463,7 +1464,7 @@ async function connectToWhatsApp() {
         setTimeout(() => connectToWhatsApp(), 5000);
       }
     } else if (connection === "open") {
-      console.log("✅ WhatsApp Business connecté et opérationnel !");
+      console.log("âœ… WhatsApp Business connectÃ© et opÃ©rationnel !");
       startInAppToWhatsAppRelay(sock);
       listenToCourseStatusChanges();
     }
@@ -1477,11 +1478,11 @@ async function connectToWhatsApp() {
       const remoteJid = msg.key.remoteJid;
       if (!remoteJid || remoteJid.endsWith("@g.us") || remoteJid.includes("status@broadcast")) continue;
 
-      // Messages "MAMBO-XXXXXXXX" : vérification du numéro (traités ici, pas de suite)
+      // Messages "MAMBO-XXXXXXXX" : vÃ©rification du numÃ©ro (traitÃ©s ici, pas de suite)
       try {
         if (await handlePhoneVerificationMessage(sock, msg)) continue;
       } catch (verifErr) {
-        console.error("[Vérif] Erreur :", verifErr.message);
+        console.error("[VÃ©rif] Erreur :", verifErr.message);
         continue;
       }
 
@@ -1548,8 +1549,8 @@ async function connectToWhatsApp() {
         const buffer = await downloadMediaMessage(msg, "buffer", {}, { logger: pino({ level: "silent" }), reuploadRequest: sock.updateMediaMessage });
         base64Image = buffer.toString("base64");
       } catch (downloadErr) {
-        console.error(`[Erreur Téléchargement Image] ❌`, downloadErr.message);
-        await safeSendMessage(sock, remoteJid, { text: "⚠️ Impossible de lire la capture du reçu." });
+        console.error(`[Erreur TÃ©lÃ©chargement Image] âŒ`, downloadErr.message);
+        await safeSendMessage(sock, remoteJid, { text: "âš ï¸ Impossible de lire la capture du reÃ§u." });
         continue;
       }
 
@@ -1626,12 +1627,12 @@ async function connectToWhatsApp() {
           const reason =
             dataIA.rejectionReason ||
             (!dataIA.checklist?.isWaveReceipt
-              ? "ce n'est pas un reçu Wave officiel"
+              ? "ce n'est pas un reÃ§u Wave officiel"
               : !dataIA.checklist?.isStatusCompleted
-                ? "transaction non complétée"
-                : "reçu invalide");
+                ? "transaction non complÃ©tÃ©e"
+                : "reÃ§u invalide");
           await safeSendMessage(sock, remoteJid, {
-            text: `⚠️ *Reçu rejeté par sécurité*\n\nMotif : ${reason}.\n\nOuvrez Wave → Historique → partagez le *reçu complet*.`,
+            text: `âš ï¸ *ReÃ§u rejetÃ© par sÃ©curitÃ©*\n\nMotif : ${reason}.\n\nOuvrez Wave â†’ Historique â†’ partagez le *reÃ§u complet*.`,
           });
           continue;
         }
@@ -1655,7 +1656,7 @@ async function connectToWhatsApp() {
               userName: displayName,
             });
             await safeSendMessage(sock, remoteJid, {
-              text: `⚡ *Pass Gratuit Activé !* (${passFreeMatch.hours}h validées).`,
+              text: `âš¡ *Pass Gratuit ActivÃ© !* (${passFreeMatch.hours}h validÃ©es).`,
             });
             continue;
           }
@@ -1670,7 +1671,7 @@ async function connectToWhatsApp() {
           });
 
           await safeSendMessage(sock, remoteJid, {
-            text: `✅ *Recharge de solde validée !* +${montantRecu.toLocaleString()} F ajoutés à votre solde.`,
+            text: `âœ… *Recharge de solde validÃ©e !* +${montantRecu.toLocaleString()} F ajoutÃ©s Ã  votre solde.`,
           });
           continue;
         }
@@ -1685,14 +1686,14 @@ async function connectToWhatsApp() {
             type: "recharge_jetons",
           });
           await safeSendMessage(sock, remoteJid, {
-            text: `🪙 *Jetons crédités !* +${montantRecu.toLocaleString()} jetons.`,
+            text: `ðŸª™ *Jetons crÃ©ditÃ©s !* +${montantRecu.toLocaleString()} jetons.`,
           });
           continue;
         }
 
         if (!orderData) {
           await safeSendMessage(sock, remoteJid, {
-            text: "⚠️ Aucune commande en attente trouvée pour votre compte.",
+            text: "âš ï¸ Aucune commande en attente trouvÃ©e pour votre compte.",
           });
           continue;
         }
@@ -1715,7 +1716,7 @@ async function connectToWhatsApp() {
           });
 
           await safeSendMessage(sock, remoteJid, {
-            text: `✅ *COMMISSION COURSIER VALIDÉE (500 F)*\n\nPassation autorisée.`,
+            text: `âœ… *COMMISSION COURSIER VALIDÃ‰E (500 F)*\n\nPassation autorisÃ©e.`,
           });
           continue;
         }
@@ -1723,7 +1724,7 @@ async function connectToWhatsApp() {
         const orderAmount = Number(orderData.amount ?? orderData.prix ?? 0);
         if (orderAmount > 0 && montantRecu !== orderAmount) {
           await safeSendMessage(sock, remoteJid, {
-            text: `⚠️ *Montant incorrect*\n\nReçu : *${montantRecu.toLocaleString()} F*\nCommande : *${orderAmount.toLocaleString()} F*`,
+            text: `âš ï¸ *Montant incorrect*\n\nReÃ§u : *${montantRecu.toLocaleString()} F*\nCommande : *${orderAmount.toLocaleString()} F*`,
           });
           continue;
         }
@@ -1740,18 +1741,18 @@ async function connectToWhatsApp() {
         });
 
         await safeSendMessage(sock, remoteJid, {
-          text: `✅ *PAIEMENT VALIDÉ (${montantRecu.toLocaleString()} F)*\n\nCommande prise en charge !`,
+          text: `âœ… *PAIEMENT VALIDÃ‰ (${montantRecu.toLocaleString()} F)*\n\nCommande prise en charge !`,
         });
 
       } catch (dbErr) {
         if (dbErr instanceof DuplicateTransactionError || dbErr.code === "DUPLICATE_TRANSACTION") {
           await safeSendMessage(sock, remoteJid, {
-            text: "⚠️ *Sécurité anti-fraude* : Ce reçu Wave a déjà été utilisé.",
+            text: "âš ï¸ *SÃ©curitÃ© anti-fraude* : Ce reÃ§u Wave a dÃ©jÃ  Ã©tÃ© utilisÃ©.",
           });
         } else {
-          console.error("❌ [Erreur Traitement Reçu] :", dbErr);
+          console.error("âŒ [Erreur Traitement ReÃ§u] :", dbErr);
           await safeSendMessage(sock, remoteJid, {
-            text: "⚠️ Erreur technique lors de la validation du reçu. Réessayez.",
+            text: "âš ï¸ Erreur technique lors de la validation du reÃ§u. RÃ©essayez.",
           });
         }
       }
