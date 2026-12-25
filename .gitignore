@@ -44,3 +44,7 @@ yarn-debug.log*
 yarn-error.log*
 *.log
 *.logc
+
+releases/
+# release artifacts
+releases/
