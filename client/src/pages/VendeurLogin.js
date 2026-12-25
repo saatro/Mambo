@@ -5,47 +5,58 @@ import { doc, getDoc } from "firebase/firestore";
 import { useNavigate, Link } from "react-router-dom";
 import { toast, ToastContainer } from "react-toastify";
 import MamboLock from "../components/MamboLock";
-import { Lock, LogIn, ChevronRight, Phone, Loader2, ArrowLeft, Store } from "lucide-react";
+import { Lock, LogIn, ChevronRight, Phone, Loader2, ArrowLeft, Store, RefreshCcw } from "lucide-react";
 import { cleanPhone, patternLogin } from "../mamboUtils";
 import "react-toastify/dist/ReactToastify.css";
 import "./VendeurAuth.css";
+
+const normalizePhoneLocal = (rawPhone) => {
+  let digits = cleanPhone(rawPhone).replace(/\D/g, "");
+  if (digits.startsWith("225") && digits.length === 13) {
+    digits = digits.slice(3);
+  }
+  if (digits.length === 9) digits = "0" + digits;
+  return digits;
+};
 
 export default function VendeurLogin() {
   const navigate = useNavigate();
   const [telephone, setTelephone] = useState("+225");
   const [pattern, setPattern] = useState([]);
-  
+
   // États de contrôle progressif de l'interface
   const [phoneVerified, setPhoneVerified] = useState(false);
   const [patternVerified, setPatternVerified] = useState(false);
   const [, setFetchedIndexData] = useState(null); // lu plus nulle part (le serveur vérifie le schéma)
   const [fetchedPhoneLocal, setFetchedPhoneLocal] = useState("");
-  
+
   const [loading, setLoading] = useState(false);
+
+  const handleResetFlow = () => {
+    setPhoneVerified(false);
+    setPatternVerified(false);
+    setPattern([]);
+    setFetchedIndexData(null);
+    setFetchedPhoneLocal("");
+  };
 
   // ÉTAPE 1 : Validation du numéro de téléphone pour afficher le schéma
   const handleVerifyPhone = async (e) => {
     e.preventDefault();
     if (loading) return;
 
-    let digits = cleanPhone(telephone).replace(/\D/g, "");
-    if (digits.startsWith("225") && digits.length === 13) {
-      digits = digits.slice(3);
-    }
-    if (digits.length === 9) digits = "0" + digits;
+    const phoneLocal = normalizePhoneLocal(telephone);
 
-    if (digits.length !== 10) {
+    if (phoneLocal.length !== 10) {
       return toast.error("Numéro WhatsApp invalide (10 chiffres, ex: 0700000000).");
     }
 
-    const phoneLocal = digits;
     const phoneE164 = "225" + phoneLocal;
 
     setLoading(true);
     try {
       const indexSnap = await getDoc(doc(db, "phoneIndex", phoneE164));
       if (!indexSnap.exists()) {
-        setLoading(false);
         return toast.error("Aucun compte vendeur associé à ce numéro de téléphone.");
       }
 
@@ -53,7 +64,6 @@ export default function VendeurLogin() {
       const userRole = (indexData.role || "").toLowerCase().trim();
 
       if (userRole !== "vendeur" && userRole !== "admin") {
-        setLoading(false);
         return toast.error("Accès refusé : ce numéro n'appartient pas à un compte vendeur.");
       }
 
@@ -76,23 +86,25 @@ export default function VendeurLogin() {
     }
 
     // SÉCURITÉ : le schéma n'est plus comparé côté client (il n'est plus stocké dans phoneIndex).
-    // La vérification réelle est faite par Firebase Auth lors de la connexion.
-
+    // La vérification réelle est faite par le serveur lors de la connexion.
     setPatternVerified(true);
     toast.success("Schéma validé avec succès !");
   };
 
-  // ÉTAPE 3A : Connexion standard (via schéma + mot de passe technique dérivé)
+  // ÉTAPE 3A : Connexion standard (via schéma vérifié par le serveur)
   const handleFinalStandardLogin = async () => {
     if (loading) return;
+    if (!fetchedPhoneLocal) {
+      return toast.error("Veuillez d'abord vérifier votre numéro de téléphone.");
+    }
+
     setLoading(true);
     try {
-      // Le schéma est vérifié par le serveur (blocage progressif + jeton Firebase)
       await patternLogin(fetchedPhoneLocal, pattern);
       navigate("/vendeur-dashboard", { replace: true });
     } catch (error) {
       console.error("Standard Login Error:", error);
-      if (["auth/wrong-password","auth/invalid-credential","auth/user-not-found"].includes(error.code)) {
+      if (["auth/wrong-password", "auth/invalid-credential", "auth/user-not-found"].includes(error.code)) {
         toast.error("Schéma incorrect pour ce numéro.");
       } else if (error.code === "auth/too-many-requests") {
         toast.error(error.message || "Trop de tentatives. Réessayez dans quelques minutes.");
@@ -104,7 +116,7 @@ export default function VendeurLogin() {
     }
   };
 
-  // ÉTAPE 3B : Connexion Google avec liaison automatique du profil Firestore pour le vendeur
+  // ÉTAPE 3B : Connexion Google directe (sans réécriture de phoneIndex depuis le client)
   const handleGoogleLogin = async () => {
     if (loading) return;
     setLoading(true);
@@ -112,9 +124,7 @@ export default function VendeurLogin() {
       const provider = new GoogleAuthProvider();
       const googleCreds = await signInWithPopup(auth, provider);
       const googleUser = googleCreds.user;
-      
-      // SÉCURITÉ : plus aucune copie de profil / réécriture de phoneIndex depuis le client.
-      // Le compte Google doit déjà posséder son propre profil vendeur.
+
       const ownSnap = await getDoc(doc(db, "users", googleUser.uid));
       const ownRole = ownSnap.exists() ? String(ownSnap.data().role || "").toLowerCase().trim() : "";
       if (ownRole !== "vendeur" && ownRole !== "admin") {
@@ -135,14 +145,14 @@ export default function VendeurLogin() {
   return (
     <div className="vendeur-auth-page">
       <ToastContainer theme="dark" position="top-center" />
-      
+
       <button className="back-btn" onClick={() => navigate("/")} type="button">
         <ArrowLeft size={20} />
       </button>
 
       <div className="scrollable-page">
         <div className="auth-container">
-          
+
           <div className="auth-header">
             <div className="vendeur-badge">
               <Store size={28} color="#ffffff" />
@@ -157,12 +167,12 @@ export default function VendeurLogin() {
             <form onSubmit={handleVerifyPhone} className="auth-form">
               <div className="input-group">
                 <Phone size={18} className="input-icon" />
-                <input 
-                  type="tel" 
-                  placeholder="Numéro WhatsApp (Ex: 0700000000)" 
-                  value={telephone} 
-                  onChange={(e) => setTelephone(e.target.value)} 
-                  required 
+                <input
+                  type="tel"
+                  placeholder="Numéro WhatsApp (Ex: 0700000000)"
+                  value={telephone}
+                  onChange={(e) => setTelephone(e.target.value)}
+                  required
                 />
               </div>
               <button type="submit" className="submit-btn" disabled={loading}>
@@ -183,6 +193,27 @@ export default function VendeurLogin() {
               <button type="button" onClick={handleVerifyPattern} className="submit-btn" disabled={loading || pattern.length < 3}>
                 {loading ? <Loader2 className="animate-spin" size={20} /> : <>VALIDER LE SCHÉMA <LogIn size={18} /></>}
               </button>
+              <button
+                type="button"
+                onClick={handleResetFlow}
+                disabled={loading}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "#64748b",
+                  fontSize: "12px",
+                  fontWeight: "700",
+                  marginTop: "6px",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "6px",
+                  width: "100%",
+                }}
+              >
+                <RefreshCcw size={14} /> Changer de numéro
+              </button>
             </div>
           ) : (
             /* 3. OPTIONS FINALES : STANDARD OU GOOGLE */
@@ -197,10 +228,10 @@ export default function VendeurLogin() {
 
               <div className="divider">OU</div>
 
-              <button 
-                type="button" 
-                onClick={handleGoogleLogin} 
-                className="google-auth-btn" 
+              <button
+                type="button"
+                onClick={handleGoogleLogin}
+                className="google-auth-btn"
                 disabled={loading}
               >
                 {loading ? (
@@ -216,6 +247,28 @@ export default function VendeurLogin() {
                     SE CONNECTER AVEC GOOGLE
                   </>
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleResetFlow}
+                disabled={loading}
+                style={{
+                  background: "transparent",
+                  border: "none",
+                  color: "#64748b",
+                  fontSize: "12px",
+                  fontWeight: "700",
+                  marginTop: "6px",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "6px",
+                  width: "100%",
+                }}
+              >
+                <RefreshCcw size={14} /> Changer de numéro
               </button>
             </div>
           )}

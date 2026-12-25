@@ -1,5 +1,21 @@
 apply plugin: 'com.android.application'
 
+def resolveVersionCode(proj) {
+    def raw = proj.findProperty("MAMBO_VERSION_CODE") ?: proj.findProperty("versionCode")
+    if (raw == null || raw.toString().trim().isEmpty()) {
+        return 1
+    }
+    return Integer.parseInt(raw.toString().trim())
+}
+
+def resolveVersionName(proj) {
+    def raw = proj.findProperty("MAMBO_VERSION_NAME") ?: proj.findProperty("versionName")
+    if (raw == null || raw.toString().trim().isEmpty()) {
+        return "1.0"
+    }
+    return raw.toString().trim()
+}
+
 android {
     namespace "com.mambo.livraison"
     compileSdk rootProject.ext.compileSdkVersion
@@ -7,8 +23,8 @@ android {
         applicationId "com.mambo.livraison"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode resolveVersionCode(project)
+        versionName resolveVersionName(project)
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

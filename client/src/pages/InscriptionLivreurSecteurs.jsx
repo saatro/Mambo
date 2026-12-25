@@ -1,4 +1,4 @@
-// src/pages/InscriptionLivreurSecteurs.jsx (Partie 1)
+// src/pages/InscriptionLivreurSecteurs.jsx
 import React, { useState, useEffect } from "react";
 import { createUserWithEmailAndPassword } from "firebase/auth";
 import ConsentCheckbox from "../components/ConsentCheckbox";
@@ -79,6 +79,15 @@ const setDocWithRetry = async (ref, payload, maxRetries = 5) => {
   }
 };
 
+const normalizePhoneLocal = (rawPhone) => {
+  let phoneLocal = cleanPhone(rawPhone).replace(/\D/g, "");
+  if (phoneLocal.startsWith("225") && phoneLocal.length === 13) {
+    phoneLocal = phoneLocal.slice(3);
+  }
+  if (phoneLocal.length === 9) phoneLocal = "0" + phoneLocal;
+  return phoneLocal;
+};
+
 const SECTEURS_CONFIG = {
   abidjan: {
     name: "Abidjan",
@@ -119,7 +128,6 @@ const MARQUES = {
   antara: ["MITSUBISHI", "ISUZU", "TOYOTA DINA", "HYUNDAI HD", "BAJAJ", "AUTRE"],
 };
 
-// src/pages/InscriptionLivreurSecteurs.jsx (Partie 2)
 export default function InscriptionLivreurSecteurs() {
   const navigate = useNavigate();
   const { zone } = useParams();
@@ -175,11 +183,7 @@ export default function InscriptionLivreurSecteurs() {
   const handleInscription = async (e) => {
     e.preventDefault();
 
-    let phoneLocal = cleanPhone(telephone).replace(/\D/g, "");
-    if (phoneLocal.startsWith("225") && phoneLocal.length === 13) {
-      phoneLocal = phoneLocal.slice(3);
-    }
-    if (phoneLocal.length === 9) phoneLocal = "0" + phoneLocal;
+    const phoneLocal = normalizePhoneLocal(telephone);
 
     if (phoneLocal.length !== 10) {
       return toast.error("Numéro WhatsApp invalide (10 chiffres).");
@@ -249,9 +253,9 @@ export default function InscriptionLivreurSecteurs() {
       await new Promise((res) => setTimeout(res, 1000));
 
       setLoadingStep("Enregistrement du profil...");
-      
+
       const selectedCargoConfig = getCargoTypeById(cargoType) || getCargoTypeById("cargo_standard");
-      
+
       if (!selectedCargoConfig) {
         throw new Error("Configuration Cargo introuvable. Veuillez réessayer.");
       }
@@ -395,7 +399,6 @@ export default function InscriptionLivreurSecteurs() {
                   accept="image/*"
                   onChange={(e) => handleFileChange(e, "pfp")}
                   hidden
-                  required
                 />
               </label>
             </div>
@@ -531,7 +534,6 @@ export default function InscriptionLivreurSecteurs() {
                       accept="image/*"
                       onChange={(e) => handleFileChange(e, "engin")}
                       hidden
-                      required
                     />
                   </label>
                 </div>
@@ -552,7 +554,6 @@ export default function InscriptionLivreurSecteurs() {
                       accept="image/*,application/pdf"
                       onChange={(e) => handleFileChange(e, "permis")}
                       hidden
-                      required
                     />
                   </label>
                 </div>

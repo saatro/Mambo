@@ -31,18 +31,18 @@ const SECTORS_LOGIN_CONFIG = {
 export default function LoginLivreurSecteurs() {
   const navigate = useNavigate();
   const [selectedSectorKey, setSelectedSectorKey] = useState("abidjan");
-  
+
   // Mode de connexion par onglets : 'pattern' (Schéma) ou 'google'
   const [loginMethod, setLoginMethod] = useState("pattern");
 
   const [telephone, setTelephone] = useState("+225");
   const [pattern, setPattern] = useState([]);
-  
+
   // États de contrôle progressif de l'interface
   const [phoneVerified, setPhoneVerified] = useState(false);
   const [fetchedIndexData, setFetchedIndexData] = useState(null);
   const [fetchedPhoneLocal, setFetchedPhoneLocal] = useState("");
-  
+
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
 
@@ -95,7 +95,7 @@ export default function LoginLivreurSecteurs() {
       setFetchedIndexData(indexData);
       setFetchedPhoneLocal(phoneLocal);
       setPhoneVerified(true);
-      
+
     } catch (error) {
       console.error("Verify Phone Error:", error);
       toast.error("Erreur lors de la vérification du numéro.");
@@ -109,20 +109,23 @@ export default function LoginLivreurSecteurs() {
     if (e) e.preventDefault();
     if (loading) return;
 
+    if (!phoneVerified || !fetchedPhoneLocal) {
+      return toast.error("Veuillez d'abord vérifier votre numéro de téléphone.");
+    }
+
     if (pattern.length < 3) {
       return toast.error("Schéma de sécurité trop court (3 points min).");
     }
 
     // SÉCURITÉ : le schéma n'est plus comparé côté client (il n'est plus stocké dans phoneIndex).
-    // La vérification réelle est faite par Firebase Auth lors de la connexion.
+    // La vérification réelle est faite par le serveur via patternLogin.
 
     setLoading(true);
     try {
-      // Le schéma est vérifié par le serveur (blocage progressif + jeton Firebase)
       await patternLogin(fetchedPhoneLocal, pattern);
 
-      const userRole = (fetchedIndexData.role || "").toLowerCase().trim();
-      
+      const userRole = (fetchedIndexData?.role || currentSector.role).toLowerCase().trim();
+
       setTimeout(() => {
         if (userRole === "livreur") {
           navigate("/livreur-home", { replace: true });
@@ -153,7 +156,7 @@ export default function LoginLivreurSecteurs() {
       const provider = new GoogleAuthProvider();
       const googleCreds = await signInWithPopup(auth, provider);
       const googleUser = googleCreds.user;
-      
+
       // SÉCURITÉ : plus aucune copie de profil / réécriture de phoneIndex depuis le client.
       // Le compte Google doit déjà posséder son propre profil livreur.
       const ownSnap = await getDoc(doc(db, "users", googleUser.uid));
@@ -184,16 +187,16 @@ export default function LoginLivreurSecteurs() {
 
   return (
     <div className="login-livreur-master">
-       <ToastContainer theme="dark" position="top-center" />
-            
-            <div className="premium-header">
-              <h1>Espace Livreur</h1>
-              <p>Connexion Partenaire Mambo</p>
-            </div>
-      
-            <button className="back-btn" onClick={() => navigate("/")} type="button">
-              <ArrowLeft size={20} />
-            </button>
+      <ToastContainer theme="dark" position="top-center" />
+
+      <div className="premium-header">
+        <h1>Espace Livreur</h1>
+        <p>Connexion Partenaire Mambo</p>
+      </div>
+
+      <button className="back-btn" onClick={() => navigate("/")} type="button">
+        <ArrowLeft size={20} />
+      </button>
 
       <div className="login-card-wrapper">
         <div className="login-card-header">
@@ -204,12 +207,14 @@ export default function LoginLivreurSecteurs() {
         {/* SÉLECTEUR DE ZONE */}
         <div className="login-sector-select" style={{ marginBottom: "20px" }}>
           <MapPin size={18} className="select-icon" />
-          <select 
-            value={selectedSectorKey} 
-            onChange={(e) => { 
-              setSelectedSectorKey(e.target.value); 
-              setPattern([]); 
+          <select
+            value={selectedSectorKey}
+            onChange={(e) => {
+              setSelectedSectorKey(e.target.value);
+              setPattern([]);
               setPhoneVerified(false);
+              setFetchedIndexData(null);
+              setFetchedPhoneLocal("");
             }}
           >
             {Object.entries(SECTORS_LOGIN_CONFIG).map(([key, value]) => (
@@ -260,7 +265,7 @@ export default function LoginLivreurSecteurs() {
               borderRadius: '12px',
               border: 'none',
               background: loginMethod === 'google' ? '#10b981' : 'transparent',
-              color: loginMethod === 'google' ? '#ffffff' : '#000000',
+              color: loginMethod === 'google' ? '#ffffff' : '#94a3b8',
               fontWeight: '700',
               cursor: 'pointer',
               display: 'flex',
@@ -287,12 +292,12 @@ export default function LoginLivreurSecteurs() {
               <form onSubmit={handleVerifyPhone} className="login-form" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
                 <div style={{ display: "flex", alignItems: "center", background: "#1e293b", border: "1px solid #334155", borderRadius: "12px", padding: "0 14px", height: "48px", boxSizing: "border-box", width: "100%" }}>
                   <Phone size={17} style={{ color: "#94a3b8", marginRight: "10px", flexShrink: 0 }} />
-                  <input 
-                    type="tel" 
-                    placeholder="Numéro WhatsApp (Ex: 0700000000)" 
-                    value={telephone} 
-                    onChange={(e) => setTelephone(e.target.value)} 
-                    required 
+                  <input
+                    type="tel"
+                    placeholder="Numéro WhatsApp (Ex: 0700000000)"
+                    value={telephone}
+                    onChange={(e) => setTelephone(e.target.value)}
+                    required
                     style={{ width: "100%", background: "transparent", border: "none", color: "#ffffff", fontSize: "14px", fontWeight: "600", outline: "none" }}
                   />
                 </div>
@@ -335,10 +340,10 @@ export default function LoginLivreurSecteurs() {
                     <RefreshCcw size={18} />
                   </button>
 
-                  <button 
-                    type="button" 
-                    onClick={handlePatternLogin} 
-                    className="login-submit-btn" 
+                  <button
+                    type="button"
+                    onClick={handlePatternLogin}
+                    className="login-submit-btn"
                     style={{
                       padding: '8px',
                       fontSize: '10px',
@@ -358,10 +363,10 @@ export default function LoginLivreurSecteurs() {
         {/* MODE 2 : CONNEXION PAR GOOGLE DIRECTE */}
         {loginMethod === 'google' && (
           <div className="login-form" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-            <button 
-              type="button" 
-              onClick={handleGoogleLogin} 
-              className="login-submit-btn" 
+            <button
+              type="button"
+              onClick={handleGoogleLogin}
+              className="login-submit-btn"
               style={{ background: "#ffffff", color: "#0f172a", display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", fontWeight: "bold" }}
               disabled={googleLoading}
             >

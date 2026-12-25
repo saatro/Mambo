@@ -35,10 +35,10 @@ export const MAMBO_DOMAINS = {
 // aléatoire (voir securePattern). La connexion passe par patternLogin().
 export const generatePatternPassword = (pattern, phone) => {
   if (!pattern || pattern.length < 3) return null;
-  
+
   const clean = cleanPhone(phone);
   const patternString = pattern.join("");
-  
+
   return `MB_${patternString}_${clean.slice(-3)}`;
 };
 
@@ -85,14 +85,36 @@ const callAuthApi = async (path, body, idToken) => {
 };
 
 /**
+ * Vérifie que la réponse du serveur contient bien un JWT Firebase valide (3 segments eyJ...)
+ * avant de le passer à signInWithCustomToken.
+ */
+const extractCustomToken = (data, endpoint) => {
+  const raw = typeof data?.token === "string" ? data.token : data?.customToken;
+  const token = typeof raw === "string" ? raw.trim() : "";
+  const isJwt = token.split(".").length === 3 && token.startsWith("eyJ");
+
+  if (!isJwt) {
+    console.error(`[MAMBO auth] ${endpoint} : jeton invalide`, {
+      keys: data && typeof data === "object" ? Object.keys(data) : [],
+      tokenType: typeof data?.token,
+      customTokenType: typeof data?.customToken,
+    });
+    throw authError("mambo/unavailable", "Jeton d'authentification invalide.");
+  }
+
+  return token;
+};
+
+/**
  * Connexion par numéro + schéma. Le serveur vérifie le schéma (limite de tentatives,
  * blocage progressif) puis renvoie un jeton Firebase.
  * @returns {Promise<import("firebase/auth").UserCredential>}
  */
 export const patternLogin = async (phone, pattern) => {
   const data = await callAuthApi("/api/auth/pattern-login", { phone: cleanPhone(phone), pattern });
+  const token = extractCustomToken(data, "/api/auth/pattern-login");
   await setPersistence(auth, browserLocalPersistence);
-  return signInWithCustomToken(auth, data.token);
+  return signInWithCustomToken(auth, token);
 };
 
 /**
@@ -105,8 +127,9 @@ export const securePattern = async (pattern, purpose = "register") => {
   if (!user) throw authError("auth/no-current-user", "Session expirée. Reconnectez-vous.");
   const idToken = await user.getIdToken();
   const data = await callAuthApi("/api/auth/pattern-secure", { pattern, purpose }, idToken);
+  const token = extractCustomToken(data, "/api/auth/pattern-secure");
   // Le changement de mot de passe invalide l'ancienne session : on ouvre une session neuve.
-  await signInWithCustomToken(auth, data.token);
+  await signInWithCustomToken(auth, token);
   return true;
 };
 
@@ -153,12 +176,12 @@ export const authErrorMessage = (code = "") => {
 
 export const mamboSignIn = async (email, password, expectedRole) => {
   await setPersistence(auth, browserLocalPersistence);
-  
+
   const userCredential = await signInWithEmailAndPassword(auth, email, password);
   const user = userCredential.user;
 
   const snap = await getDoc(doc(db, "users", user.uid));
-  
+
   if (!snap.exists()) {
     await signOut(auth);
     throw Object.assign(new Error("Compte introuvable."), { code: "mambo/not-found" });
@@ -184,7 +207,7 @@ export const mamboSignIn = async (email, password, expectedRole) => {
 
 /**
  * Upload un fichier vers Cloudinary
- * @param {File} file 
+ * @param {File} file
  * @returns {Promise<string>} URL de l'image
  */
 export const uploadFile = async (file) => {

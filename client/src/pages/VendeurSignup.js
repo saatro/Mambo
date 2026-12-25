@@ -27,6 +27,15 @@ const CLOUDINARY_CLOUD  = "dh157ll3x";
 // URL du backend Render sécurisé
 const BACKEND_API_URL = "https://pwa-backend-psyy.onrender.com";
 
+const normalizePhoneLocal = (rawPhone) => {
+  let digits = cleanPhone(rawPhone).replace(/\D/g, "");
+  if (digits.startsWith("225") && digits.length === 13) {
+    digits = digits.slice(3);
+  }
+  if (digits.length === 9) digits = "0" + digits;
+  return digits;
+};
+
 const isProCat = (c) => {
   const s = String(c || "").toLowerCase().trim();
   const allowedProCats = ["supermarche", "supermarché", "boutique", "resto", "restaurant", "fastfood", "fast-food", "sante", "santé"];
@@ -68,13 +77,13 @@ const analyzeDocumentWithGemini = async (file, promptText) => {
   }
 
   const rawText = data.text || "";
-  
+
   // Extraire le bloc JSON de la réponse Gemini
   const jsonMatch = rawText.match(/\{[\s\S]*\}/);
   if (jsonMatch) {
     return JSON.parse(jsonMatch[0]);
   }
-  
+
   // Si la réponse est directement du texte brut sans JSON (fallback)
   return { text: rawText };
 };
@@ -145,7 +154,7 @@ export default function VendeurSignup() {
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [loadingStep, setLoadingStep] = useState("");
   const [locating, setLocating] = useState(false);
-  
+
   // États d'extraction & validation IA Gemini
   const [isExtractingRccm, setIsExtractingRccm] = useState(false);
   const [extractedRccmInfo, setExtractedRccmInfo] = useState({ raisonSociale: "", rccmNumber: "" });
@@ -179,7 +188,7 @@ export default function VendeurSignup() {
     waveQr: null,
     rccmDoc: null,
   });
-  
+
   const [previews, setPreviews] = useState({
     logo: null,
     waveQr: null,
@@ -199,7 +208,7 @@ export default function VendeurSignup() {
     if (!file) return;
     const err = validateFileSize(file);
     if (err) return toast.error(err);
-    
+
     setFiles((p) => ({ ...p, [type]: file }));
     const previewUrl = URL.createObjectURL(file);
     setPreviews((p) => ({ ...p, [type]: previewUrl }));
@@ -218,7 +227,7 @@ export default function VendeurSignup() {
         }`;
 
         const result = await analyzeDocumentWithGemini(file, prompt);
-        
+
         if (result.isValidRccm || result.rccmNumber) {
           setExtractedRccmInfo({
             raisonSociale: (result.raisonSociale || "").toUpperCase(),
@@ -244,7 +253,7 @@ export default function VendeurSignup() {
         try {
           const canvas = document.createElement("canvas");
           const ctx = canvas.getContext("2d");
-          
+
           let width = img.width;
           let height = img.height;
           const MAX_DIMENSION = 800;
@@ -262,7 +271,7 @@ export default function VendeurSignup() {
           canvas.height = height;
           ctx.drawImage(img, 0, 0, width, height);
           const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-          
+
           const code = jsQR(imgData.data, imgData.width, imgData.height, {
             inversionAttempts: "attemptBoth",
           });
@@ -310,8 +319,9 @@ export default function VendeurSignup() {
 
   const handleSignup = async (e) => {
     e.preventDefault();
-    const phone = cleanPhone(form.telephone);
-    
+    const phone = normalizePhoneLocal(form.telephone);
+    const phoneE164 = `225${phone}`;
+
     let waveMerchantClean = form.waveMerchantUrl ? form.waveMerchantUrl.trim() : "";
     if (waveMerchantClean.toLowerCase().startsWith("m_")) {
       waveMerchantClean = `https://pay.wave.com/m/${waveMerchantClean}/c/ci/`;
@@ -353,7 +363,7 @@ export default function VendeurSignup() {
       const rccmDocURL = (proMode && files.rccmDoc) ? await uploadToCloudinary(files.rccmDoc) : "";
 
       setLoadingStep("Création du compte...");
-      const emailTechnique = `${phone}@livraison-moto.firebaseapp.com`;
+      const emailTechnique = `${phone}@livraison-moto.firebaseapp.com`.toLowerCase();
       const motDePasse = generatePatternPassword(pattern, phone);
       const { user } = await createUserWithEmailAndPassword(
         auth,
@@ -375,11 +385,12 @@ export default function VendeurSignup() {
         nomBoutique: form.nomBoutique.trim(),
         enseigne: form.enseigne.trim() || form.nomBoutique.trim(),
         telephone: phone,
+        telephoneE164,
         whatsappLid: "",
         email: emailTechnique,
         emailPersonnel: `${phone}@mambo.ci`,
         adresse: form.adresse.trim(),
-        
+
         waveMerchantUrl: waveMerchantClean,
         waveMerchant: waveMerchantClean,
         waveLink: waveMerchantClean,
@@ -398,7 +409,7 @@ export default function VendeurSignup() {
         pendingAdminReview: !isAutoVerified,
         verificationStatus: legalDocsProvided ? "pending_rccm_and_cni" : "verified_standard",
         legalCertified: legalDocsProvided,
-        
+
         solde: 0,
         termsVersion: TERMS_VERSION,
         termsAcceptedAt: serverTimestamp(),
@@ -419,10 +430,10 @@ export default function VendeurSignup() {
 
       // 2. CRÉATION INDISPENSABLE DU phoneIndex POUR LA CONNEXION VendeurLogin
       setLoadingStep("Finalisation de l'index de sécurité...");
-      const phoneE164 = `225${phone}`;
       await setDocWithRetry(doc(db, "phoneIndex", phoneE164), {
         uid: user.uid,
         telephone: phone,
+        telephoneE164,
         role: "vendeur",
         email: emailTechnique,
         nomBoutique: form.nomBoutique.trim()
@@ -472,7 +483,6 @@ export default function VendeurSignup() {
       <ToastContainer theme="dark" position="top-center" limit={1} />
       <div className="premium-header" style={{ marginBottom: "15px", width: "100%" }}>
         <header className="vendeur-header">
-          
           <h1>Devenir Vendeur</h1>
           <p>Inscription sécurisée MAMBO</p>
         </header>
@@ -486,10 +496,8 @@ export default function VendeurSignup() {
       </button>
 
       <div className="vendeur-scroll-box">
-        
-
         <form onSubmit={handleSignup} className="vendeur-form-grid">
-          
+
           {/* 1. IDENTITÉ (la vérification se fait par le numéro WhatsApp) */}
           <div className="vendeur-full-span">
             <div className="section-title-premium">1. VOTRE IDENTITÉ</div>
@@ -562,7 +570,7 @@ export default function VendeurSignup() {
                 required
               />
             </FormGroup>
-            
+
             <FormGroup icon={<Phone size={18} />}>
               <input
                 type="tel"
@@ -694,10 +702,8 @@ export default function VendeurSignup() {
       </div>
 
       <style>{`
-        .vendeur-page-container { height: 100vh; background: #0f172a; display: flex; justify-content: center; align-items: center; padding: 15px; overflow: hidden; position: relative; }
-        
         .vendeur-scroll-box { width: 100%; max-width: 480px; background: white; border-radius: 30px; padding: 25px; overflow-y: auto; max-height: 92vh; box-shadow: 0 20px 50px rgba(0,0,0,0.3); }
-        
+
         @media (min-width: 850px) {
           .vendeur-scroll-box { max-width: 950px; padding: 35px; }
         }
@@ -705,7 +711,7 @@ export default function VendeurSignup() {
         .vendeur-header { text-align: center; margin-bottom: 20px; }
         .vendeur-header h1 { font-size: 20px; font-weight: 700; color: #ffffff; margin: 10px 0 2px; }
         .vendeur-header p { font-size: 11px; font-weight: 700; color: #10b981; letter-spacing: 1px; }
-        
+
         .vendeur-form-grid { display: flex; flex-direction: column; gap: 15px; }
         @media (min-width: 850px) {
           .vendeur-form-grid {
@@ -721,35 +727,35 @@ export default function VendeurSignup() {
         .section-title-premium { font-size: 11px; font-weight: 800; color: #94a3b8; margin: 20px 0 10px; letter-spacing: 1px; text-transform: uppercase; }
         .cni-hint { font-size: 11px; color: #64748b; margin: -8px 0 12px; line-height: 1.35; }
         .legal-intro { font-size: 11px; color: #64748b; margin-bottom: 12px; line-height: 1.4; }
-        
+
         .vendeur-grid-uploads { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 20px; }
         .vendeur-drop-zone { height: 90px; background: #f1f5f9; border: 2px dashed #cbd5e1; border-radius: 16px; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer; transition: 0.3s; }
         .vendeur-drop-zone.active { border-color: #10b981; background: #f0fdf4; border-style: solid; }
         .placeholder-content { display: flex; flex-direction: column; align-items: center; color: #94a3b8; gap: 4px; }
         .placeholder-content span { font-size: 10px; font-weight: 800; text-transform: uppercase; text-align: center; padding: 0 4px; }
         .vendeur-drop-zone img { width: 100%; height: 100%; object-fit: cover; }
-        
+
         .vendeur-input-group { background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 14px; display: flex; align-items: center; padding: 0 5px; margin-bottom: 10px; }
         .input-icon-box { color: #94a3b8; margin-right: 12px; display: flex; }
         .vendeur-input-group input { width: 100%; border: none; background: transparent; padding: 14px 0; font-weight: 600; font-size: 14px; color: #1e293b; outline: none; }
-        
+
         .vendeur-row-gps { display: flex; gap: 10px; }
         .vendeur-gps-btn { width: 55px; height: 50px; background: #f1f5f9; border: none; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: #64748b; cursor: pointer; flex-shrink: 0; }
         .vendeur-gps-btn.done { background: #10b981; color: white; }
-        
+
         .pattern-security-box { background: #f8fafc; border-radius: 25px; padding: 10px; text-align: center; margin: 15px 0; border: 1.5px solid #e2e8f0; }
         .pattern-header { font-size: 11px; font-weight: 800; color: #64748b; margin-bottom: 15px; display: flex; align-items: center; justify-content: center; gap: 6px; }
         .lock-wrapper { background: white; border-radius: 20px; padding: 10px; box-shadow: 0 5px 15px rgba(0,0,0,0.05); touch-action: none; display: flex; justify-content: center; }
-        
+
         .loading-step-indicator { display: flex; align-items: center; justify-content: center; gap: 8px; background: #f0fdf4; border: 1px solid #10b981; border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; font-size: 12px; font-weight: 700; color: #10b981; }
         .vendeur-btn-main { width: 100%; padding: 18px; background: #10b981; color: white; border: none; border-radius: 18px; font-size: 16px; font-weight: 900; cursor: pointer; }
         .vendeur-btn-main:disabled { background: #cbd5e1; cursor: not-allowed; }
-        
+
         .animate-spin { animation: spin 1s linear infinite; }
         @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-        
-        @media (max-width: 500px) { 
-          .vendeur-back-btn { top: 15px; left: 15px; width: 38px; height: 38px; } 
+
+        @media (max-width: 500px) {
+          .vendeur-back-btn { top: 15px; left: 15px; width: 38px; height: 38px; }
         }
       `}</style>
     </div>

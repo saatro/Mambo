@@ -3,7 +3,7 @@ import { createUserWithEmailAndPassword } from "firebase/auth";
 import ConsentCheckbox from "../components/ConsentCheckbox";
 import { TERMS_VERSION } from "../legal/legalConfig";
 import { auth, db } from "../firebase";
-import { doc, setDoc, serverTimestamp, collection, query, where, getDocs } from "firebase/firestore";
+import { doc, setDoc, serverTimestamp } from "firebase/firestore";
 import { useNavigate } from "react-router-dom";
 import { Camera, Loader2, ArrowLeft, Lock, ShoppingBag } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
@@ -86,10 +86,10 @@ export default function PageInscriptionCoursierPro() {
   const [loading, setLoading] = useState(false);
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [loadingStep, setLoadingStep] = useState("");
-  const [formData, setFormData] = useState({ 
-    nomComplet: "", 
-    telephone: "", 
-    choixSupermarches: [] 
+  const [formData, setFormData] = useState({
+    nomComplet: "",
+    telephone: "",
+    choixSupermarches: []
   });
   const [files, setFiles] = useState({ photo: null });
   const [previews, setPreviews] = useState({ photo: null });
@@ -120,17 +120,6 @@ export default function PageInscriptionCoursierPro() {
     setLoading(true);
 
     try {
-      try {
-        const q = query(collection(db, "users"), where("telephone", "==", phoneClean));
-        const snap = await getDocs(q);
-        if (!snap.empty) { 
-          setLoading(false); 
-          return toast.error("Ce numéro de téléphone est déjà associé à un compte."); 
-        }
-      } catch (readErr) {
-        console.warn("Vérification doublon indisponible :", readErr.code);
-      }
-
       setLoadingStep("Téléversement de la photo de profil...");
       const photoURL = await uploadToCloudinary(files.photo);
 
@@ -144,12 +133,13 @@ export default function PageInscriptionCoursierPro() {
       await new Promise(res => setTimeout(res, 1000));
 
       setLoadingStep("Validation finale du compte...");
+      const phoneE164 = `225${phoneClean}`;
       const payload = {
         uid: user.uid,
         nomComplet: formData.nomComplet.trim().toUpperCase(),
         telephone: phoneClean,
         phone: phoneClean,
-        telephoneE164: `225${phoneClean}`,
+        telephoneE164: phoneE164,
         email: technicalEmail,
         technicalEmail: technicalEmail,
         emailPersonnel: "",
@@ -169,6 +159,36 @@ export default function PageInscriptionCoursierPro() {
       };
 
       await setDocWithRetry(doc(db, "users", user.uid), payload);
+
+      // Index public utilisé par LoginCoursier avant authentification (respecte uid == request.auth.uid)
+      await setDocWithRetry(
+        doc(db, "phoneIndex", phoneE164),
+        {
+          uid: user.uid,
+          role: "coursier",
+          email: technicalEmail,
+          telephone: phoneClean,
+          telephoneE164: phoneE164,
+          updatedAt: serverTimestamp()
+        },
+        3
+      );
+
+      // Miroir optionnel compatible avec isLivreur() dans Firestore Rules
+      await setDocWithRetry(
+        doc(db, "coursiers", user.uid),
+        {
+          uid: user.uid,
+          nomComplet: payload.nomComplet,
+          telephone: phoneClean,
+          telephoneE164: phoneE164,
+          supermarches: formData.choixSupermarches,
+          photoURL,
+          actif: true,
+          createdAt: serverTimestamp()
+        },
+        3
+      );
 
       setLoadingStep("Sécurisation du schéma...");
       try {

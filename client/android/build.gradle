@@ -27,6 +27,19 @@ allprojects {
     }
 }
 
-task clean(type: Delete) {
-    delete rootProject.buildDir
+subprojects { subproj ->
+    if (subproj.path != ":app") {
+        subproj.beforeEvaluate {
+            def pluginBuild = subproj.file("build.gradle")
+            if (pluginBuild.exists() && pluginBuild.text.contains("jvmToolchain(")) {
+                if (!subproj.plugins.hasPlugin("org.jetbrains.kotlin.android")) {
+                    subproj.apply plugin: "org.jetbrains.kotlin.android"
+                }
+            }
+        }
+    }
+}
+
+tasks.register('clean', Delete) {
+    delete rootProject.layout.buildDirectory
 }

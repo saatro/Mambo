@@ -7,12 +7,8 @@ import {
   signOut,
 } from "firebase/auth";
 import {
-  collection,
   doc,
   getDoc,
-  getDocs,
-  query,
-  where,
   setDoc,
 } from "firebase/firestore";
 import { useNavigate, Link } from "react-router-dom";
@@ -66,7 +62,7 @@ export default function LoginCoursier() {
     return userData;
   };
 
-  // --- ÉTAPE 1 : VALIDATION DU NUMÉRO ---
+  // --- ÉTAPE 1 : VALIDATION DU NUMÉRO (uniquement phoneIndex, sans scan de users) ---
   const handleVerifyPhone = async (e) => {
     e.preventDefault();
     if (loading) return;
@@ -86,32 +82,20 @@ export default function LoginCoursier() {
 
     setLoading(true);
     try {
-      let indexData = null;
       const indexSnap = await getDoc(doc(db, "phoneIndex", phoneE164));
 
-      if (indexSnap.exists()) {
-        indexData = indexSnap.data();
-      } else {
-        const usersRef = collection(db, "users");
-        const q = query(
-          usersRef,
-          where("telephone", "in", [phoneLocal, phoneE164, `+${phoneE164}`])
+      if (!indexSnap.exists()) {
+        return toast.error(
+          "Aucun compte coursier associé à ce numéro. Vérifiez votre inscription ou contactez le support."
         );
-        const querySnapshot = await getDocs(q);
-        if (!querySnapshot.empty) {
-          indexData = querySnapshot.docs[0].data();
-        }
       }
 
-      if (!indexData) {
-        setLoading(false);
-        return toast.error("Aucun compte coursier associé à ce numéro.");
-      }
-
+      const indexData = indexSnap.data();
       const userRole = (indexData.role || "").toLowerCase().trim();
-      if (userRole !== "coursier" && userRole !== "admin") {
-        setLoading(false);
-        return toast.error("Accès refusé : ce numéro n'appartient pas à un compte coursier.");
+      if (userRole !== "coursier") {
+        return toast.error(
+          "Accès refusé : ce numéro n'appartient pas à un compte coursier."
+        );
       }
 
       setFetchedIndexData(indexData);
@@ -120,7 +104,11 @@ export default function LoginCoursier() {
       toast.success("Numéro reconnu. Veuillez entrer votre schéma.");
     } catch (error) {
       console.error("Verify Phone Error:", error);
-      toast.error("Erreur lors de la vérification du numéro.");
+      if (error?.code === "permission-denied") {
+        toast.error("Accès refusé lors de la vérification du numéro.");
+      } else {
+        toast.error("Erreur lors de la vérification du numéro.");
+      }
     } finally {
       setLoading(false);
     }
@@ -146,7 +134,7 @@ export default function LoginCoursier() {
     setLoading(true);
     try {
       const technicalEmail =
-        fetchedIndexData.email ||
+        fetchedIndexData?.email ||
         `${fetchedPhoneLocal}@livraison-moto.firebaseapp.com`.toLowerCase();
       const technicalPassword = generatePatternPassword(
         pattern,

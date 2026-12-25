@@ -26,10 +26,10 @@ html, body, #root {
 .premium-header {
   width: 100%;
   margin: 0;
-  padding: 13px 13px 14px;
-  padding-top: max(16px, env(safe-area-inset-top));
+  padding: 21px 21px 21px;
+  padding-top: max(55px, env(safe-area-inset-top));
   text-align: center;
-  background: #4f0991;
+  background: #8a02df;
   color: #ffffff;
   
   border-bottom: 5px solid rgba(233, 195, 5, 0.9);
@@ -42,17 +42,19 @@ html, body, #root {
 .premium-header h1 {
   
   
-  margin: 13px;
+  margin: 21px;
   color: #ffffff;
+  font-size: 11px;
   letter-spacing: -0.3px;
 }
 
 .premium-header h1 span {
-  color: #fde047;
+  color: #f5cd04;
+
 }
 
 .premium-header p {
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 700;
   color: #fde047;
   margin: 4px 0 0;
@@ -63,7 +65,7 @@ html, body, #root {
 /* Bouton Back */
 .premium-header .back-btn {
   position: absolute;
-  top: max(12px, env(safe-area-inset-top));
+  top: max(21px, env(safe-area-inset-top));
   left: 14px;
   background: rgba(255, 255, 255, 0.18);
   border: 1px solid rgba(255, 255, 255, 0.25);
@@ -93,7 +95,7 @@ html, body, #root {
   flex: 1;
   display: flex;
   justify-content: center;
-  padding: 24px 16px 50px;
+  padding: 21px 16px 34px;
   box-sizing: border-box;
   overflow-y: auto;
 }
@@ -110,7 +112,7 @@ html, body, #root {
 .glass-card {
   background: #ffffff;
   border-radius: 20px;
-  padding: 20px 18px;
+  padding: 13px 18px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
   border: 1px solid #e2e8f0;
 }
@@ -120,7 +122,7 @@ html, body, #root {
   align-items: center;
   gap: 6px;
   margin-bottom: 14px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 800;
   color: #64748b;
   letter-spacing: 0.5px;
@@ -130,20 +132,20 @@ html, body, #root {
 /* ========== UPLOAD ========== */
 .upload-grid {
   display: grid;
-  gap: 12px;
+  gap: 10px;
 }
 
 .box {
-  aspect-ratio: 1;
+  aspect-ratio: 2/1;
   background: #f8fafc;
-  border: 2px dashed #cbd5e1;
+  border: 1px dashed #cbd5e1;
   border-radius: 16px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  color: #64748b;
+  color: #64748bc0;
   font-size: 11px;
   font-weight: 700;
   overflow: hidden;
@@ -151,7 +153,7 @@ html, body, #root {
 }
 
 .box:hover {
-  border-color: #94a3b8;
+  border-color: #94a3b891;
   background: #f1f5f9;
 }
 
