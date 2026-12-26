@@ -60,28 +60,59 @@ const callAuthApi = async (path, body, idToken) => {
         "Content-Type": "application/json",
         ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify(body || {}),
     });
-  } catch (_) {
-    throw authError("auth/network-request-failed", "Erreur réseau. Vérifiez votre connexion.");
+  } catch (err) {
+    throw authError(
+      "auth/network-request-failed",
+      "Erreur réseau. Vérifiez votre connexion ou le proxy local.",
+      { status: 0, cause: err }
+    );
   }
+
   const data = await res.json().catch(() => ({}));
   if (res.ok) return data;
-  if (res.status === 401) throw authError("auth/invalid-credential", "Schéma ou numéro incorrect.");
+
+  const serverMsg = typeof data?.error === "string" && data.error.trim()
+    ? data.error.trim()
+    : typeof data?.message === "string" && data.message.trim()
+      ? data.message.trim()
+      : "";
+
+  if (res.status === 401) {
+    throw authError("auth/invalid-credential", serverMsg || "Schéma ou numéro incorrect.", { status: 401 });
+  }
   if (res.status === 429) {
     const retryAfterSec = data.retryAfterSec || 60;
     const mins = Math.max(1, Math.ceil(retryAfterSec / 60));
     throw authError(
       "auth/too-many-requests",
-      `Trop de tentatives. Réessayez dans ${mins} minute${mins > 1 ? "s" : ""}.`,
-      { retryAfterSec }
+      serverMsg || `Trop de tentatives. Réessayez dans ${mins} minute${mins > 1 ? "s" : ""}.`,
+      { status: 429, retryAfterSec }
     );
   }
   if (res.status === 403) {
-    throw authError("mambo/account-disabled", "Compte désactivé. Contactez l'assistance.");
+    throw authError(
+      "mambo/account-disabled",
+      serverMsg || "Compte désactivé. Contactez l'assistance.",
+      { status: 403 }
+    );
   }
-  if (res.status === 400) throw authError("mambo/bad-request", "Numéro ou schéma invalide.");
-  throw authError("mambo/unavailable", "Service momentanément indisponible. Réessayez dans un instant.");
+  if (res.status === 400) {
+    throw authError("mambo/bad-request", serverMsg || "Numéro ou schéma invalide.", { status: 400 });
+  }
+  if ([502, 503, 504].includes(res.status)) {
+    throw authError(
+      "mambo/proxy-unavailable",
+      serverMsg || `Passerelle indisponible (HTTP ${res.status}). Réessayez dans un instant.`,
+      { status: res.status }
+    );
+  }
+  throw authError(
+    "mambo/server-error",
+    serverMsg || `Erreur serveur (HTTP ${res.status}). Réessayez dans un instant.`,
+    { status: res.status }
+  );
 };
 
 /**
@@ -99,7 +130,7 @@ const extractCustomToken = (data, endpoint) => {
       tokenType: typeof data?.token,
       customTokenType: typeof data?.customToken,
     });
-    throw authError("mambo/unavailable", "Jeton d'authentification invalide.");
+    throw authError("mambo/unavailable", "Jeton d'authentification invalide.", { status: 500 });
   }
 
   return token;
@@ -169,6 +200,8 @@ export const authErrorMessage = (code = "") => {
     "auth/invalid-credential":     "Schéma ou numéro incorrect.",
     "mambo/account-disabled":      "Compte désactivé. Contactez l'assistance.",
     "mambo/unavailable":           "Service momentanément indisponible. Réessayez.",
+    "mambo/proxy-unavailable":     "Passerelle indisponible. Réessayez dans un instant.",
+    "mambo/server-error":          "Erreur serveur. Réessayez dans un instant.",
     "mambo/bad-request":           "Numéro ou schéma invalide.",
   };
   return map[code] || "Erreur de connexion. Vérifiez vos informations.";
