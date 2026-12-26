@@ -10,6 +10,8 @@ import { cleanPhone, patternLogin } from "../mamboUtils";
 import "react-toastify/dist/ReactToastify.css";
 import "./VendeurAuth.css";
 
+const MIN_PATTERN_POINTS = 4;
+
 const normalizePhoneLocal = (rawPhone) => {
   let digits = cleanPhone(rawPhone).replace(/\D/g, "");
   if (digits.startsWith("225") && digits.length === 13) {
@@ -17,6 +19,22 @@ const normalizePhoneLocal = (rawPhone) => {
   }
   if (digits.length === 9) digits = "0" + digits;
   return digits;
+};
+
+const isNetworkOrProxyError = (error) => {
+  const code = String(error?.code || "").toLowerCase();
+  const status = Number(error?.status || error?.statusCode || 0);
+  const message = String(error?.message || "").toLowerCase();
+
+  return (
+    [502, 503, 504].includes(status) ||
+    code.includes("unavailable") ||
+    code.includes("network") ||
+    message.includes("failed to fetch") ||
+    message.includes("networkerror") ||
+    message.includes("load failed") ||
+    message.includes("timeout")
+  );
 };
 
 export default function VendeurLogin() {
@@ -29,6 +47,7 @@ export default function VendeurLogin() {
   const [patternVerified, setPatternVerified] = useState(false);
   const [, setFetchedIndexData] = useState(null); // lu plus nulle part (le serveur vérifie le schéma)
   const [fetchedPhoneLocal, setFetchedPhoneLocal] = useState("");
+  const [loginErrorMessage, setLoginErrorMessage] = useState("");
 
   const [loading, setLoading] = useState(false);
 
@@ -38,6 +57,7 @@ export default function VendeurLogin() {
     setPattern([]);
     setFetchedIndexData(null);
     setFetchedPhoneLocal("");
+    setLoginErrorMessage("");
   };
 
   // ÉTAPE 1 : Validation du numéro de téléphone pour afficher le schéma
@@ -54,6 +74,7 @@ export default function VendeurLogin() {
     const phoneE164 = "225" + phoneLocal;
 
     setLoading(true);
+    setLoginErrorMessage("");
     try {
       const indexSnap = await getDoc(doc(db, "phoneIndex", phoneE164));
       if (!indexSnap.exists()) {
@@ -70,56 +91,97 @@ export default function VendeurLogin() {
       setFetchedIndexData(indexData);
       setFetchedPhoneLocal(phoneLocal);
       setPhoneVerified(true);
-      toast.success("Numéro reconnu. Veuillez entrer votre schéma.");
+      setPatternVerified(false);
+      setPattern([]);
+      toast.success(`Numéro reconnu. Tracez votre schéma (${MIN_PATTERN_POINTS} points minimum).`);
     } catch (error) {
       console.error("Verify Phone Error:", error);
-      toast.error("Erreur lors de la vérification du numéro.");
+      toast.error(
+        isNetworkOrProxyError(error)
+          ? "Connexion Firestore/réseau interrompue. Vérifiez votre accès internet ou réessayez."
+          : "Erreur lors de la vérification du numéro."
+      );
     } finally {
       setLoading(false);
     }
   };
 
-  // ÉTAPE 2 : Validation du schéma (Pattern)
-  const handleVerifyPattern = () => {
-    if (pattern.length < 3) {
-      return toast.error("Schéma de sécurité trop court (3 points min).");
-    }
-
-    // SÉCURITÉ : le schéma n'est plus comparé côté client (il n'est plus stocké dans phoneIndex).
-    // La vérification réelle est faite par le serveur lors de la connexion.
-    setPatternVerified(true);
-    toast.success("Schéma validé avec succès !");
-  };
-
-  // ÉTAPE 3A : Connexion standard (via schéma vérifié par le serveur)
-  const handleFinalStandardLogin = async () => {
-    if (loading) return;
+  // Connexion standard (via schéma vérifié par le serveur)
+  const executeStandardLogin = async (patternToUse) => {
+    if (loading) return false;
     if (!fetchedPhoneLocal) {
-      return toast.error("Veuillez d'abord vérifier votre numéro de téléphone.");
+      toast.error("Veuillez d'abord vérifier votre numéro de téléphone.");
+      return false;
+    }
+    if (!Array.isArray(patternToUse) || patternToUse.length < MIN_PATTERN_POINTS) {
+      const msg = `Schéma trop court : reliez au moins ${MIN_PATTERN_POINTS} points.`;
+      setLoginErrorMessage(msg);
+      toast.warning(msg);
+      return false;
     }
 
     setLoading(true);
+    setLoginErrorMessage("");
     try {
-      await patternLogin(fetchedPhoneLocal, pattern);
+      await patternLogin(fetchedPhoneLocal, patternToUse);
       navigate("/vendeur-dashboard", { replace: true });
+      return true;
     } catch (error) {
       console.error("Standard Login Error:", error);
-      if (["auth/wrong-password", "auth/invalid-credential", "auth/user-not-found"].includes(error.code)) {
-        toast.error("Schéma incorrect pour ce numéro.");
-      } else if (error.code === "auth/too-many-requests") {
-        toast.error(error.message || "Trop de tentatives. Réessayez dans quelques minutes.");
-      } else {
-        toast.error(String(error.code || "").startsWith("mambo/") ? error.message : "Échec de la connexion standard.");
+      let friendlyMessage = "Échec de la connexion standard.";
+
+      if (["auth/wrong-password", "auth/invalid-credential", "auth/user-not-found"].includes(error?.code)) {
+        friendlyMessage = "Schéma incorrect pour ce numéro.";
+      } else if (error?.code === "auth/too-many-requests") {
+        friendlyMessage = error.message || "Trop de tentatives. Réessayez dans quelques minutes.";
+      } else if (isNetworkOrProxyError(error)) {
+        friendlyMessage =
+          "Proxy ou serveur inaccessible (502/503/réseau). Vérifiez le serveur local ou Render puis réessayez.";
+      } else if (String(error?.code || "").startsWith("mambo/")) {
+        friendlyMessage = error.message || friendlyMessage;
       }
+
+      setLoginErrorMessage(friendlyMessage);
+      toast.error(friendlyMessage);
+      return false;
     } finally {
       setLoading(false);
     }
+  };
+
+  // ÉTAPE 2 : Changement du schéma avec avertissement dès < 4 points et auto-connexion à >= 4 points
+  const handlePatternChange = async (val) => {
+    const nextPattern = Array.isArray(val) ? val : [];
+    setPattern(nextPattern);
+    if (loginErrorMessage) setLoginErrorMessage("");
+
+    if (nextPattern.length === MIN_PATTERN_POINTS && !loading) {
+      setPatternVerified(true);
+      await executeStandardLogin(nextPattern);
+    }
+  };
+
+  // Validation manuelle du schéma (bouton fallback si l'utilisateur a déjà >= 4 points)
+  const handleVerifyPattern = async () => {
+    if (pattern.length < MIN_PATTERN_POINTS) {
+      const msg = `Avertissement : le schéma doit contenir au moins ${MIN_PATTERN_POINTS} points (${pattern.length}/${MIN_PATTERN_POINTS}).`;
+      setLoginErrorMessage(msg);
+      return toast.warning(msg);
+    }
+    setPatternVerified(true);
+    await executeStandardLogin(pattern);
+  };
+
+  // ÉTAPE 3A : Nouvelle tentative manuelle (depuis l'écran de secours)
+  const handleFinalStandardLogin = async () => {
+    await executeStandardLogin(pattern);
   };
 
   // ÉTAPE 3B : Connexion Google directe (sans réécriture de phoneIndex depuis le client)
   const handleGoogleLogin = async () => {
     if (loading) return;
     setLoading(true);
+    setLoginErrorMessage("");
     try {
       const provider = new GoogleAuthProvider();
       const googleCreds = await signInWithPopup(auth, provider);
@@ -180,17 +242,27 @@ export default function VendeurLogin() {
               </button>
             </form>
           ) : !patternVerified ? (
-            /* 2. SAISIE DU SCHÉMA DE SÉCURITÉ */
+            /* 2. SAISIE DU SCHÉMA DE SÉCURITÉ (REDIRECTION AUTO DÈS 4 POINTS) */
             <div className="auth-form">
               <div className="pattern-section">
                 <div className="pattern-label">
-                  <Lock size={14} /> DÉVERROUILLER LA SESSION
+                  <Lock size={14} /> DÉVERROUILLER ({pattern.length}/{MIN_PATTERN_POINTS} POINTS MIN)
                 </div>
                 <div className="pattern-wrapper">
-                  <MamboLock onChange={(val) => setPattern(val)} loading={loading} size={180} />
+                  <MamboLock onChange={handlePatternChange} loading={loading} size={180} />
                 </div>
+                {pattern.length > 0 && pattern.length < MIN_PATTERN_POINTS && (
+                  <p style={{ color: "#d97706", fontSize: "12px", fontWeight: "700", marginTop: "6px" }}>
+                    Avertissement : {MIN_PATTERN_POINTS} points minimum requis pour valider le schéma.
+                  </p>
+                )}
               </div>
-              <button type="button" onClick={handleVerifyPattern} className="submit-btn" disabled={loading || pattern.length < 3}>
+              <button
+                type="button"
+                onClick={handleVerifyPattern}
+                className="submit-btn"
+                disabled={loading || pattern.length < MIN_PATTERN_POINTS}
+              >
                 {loading ? <Loader2 className="animate-spin" size={20} /> : <>VALIDER LE SCHÉMA <LogIn size={18} /></>}
               </button>
               <button
@@ -216,14 +288,27 @@ export default function VendeurLogin() {
               </button>
             </div>
           ) : (
-            /* 3. OPTIONS FINALES : STANDARD OU GOOGLE */
+            /* 3. ÉCRAN DE SECOURS EN CAS D'ÉCHEC SERVEUR / RÉSEAU */
             <div className="auth-form" style={{ gap: "12px" }}>
-              <p style={{ color: "#059669", fontSize: "12px", fontWeight: "700", marginBottom: "5px" }}>
-                Sécurité validée pour : {telephone}
+              <p style={{ color: "#dc2626", fontSize: "12px", fontWeight: "700", marginBottom: "5px" }}>
+                {loginErrorMessage || `Connexion en attente pour : ${telephone}`}
               </p>
 
               <button type="button" onClick={handleFinalStandardLogin} className="submit-btn" disabled={loading}>
-                {loading ? <Loader2 className="animate-spin" size={20} /> : <>ACCÉDER À MON TABLEAU DE BORD <LogIn size={18} /></>}
+                {loading ? <Loader2 className="animate-spin" size={20} /> : <>RÉESSAYER LA CONNEXION <LogIn size={18} /></>}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setPatternVerified(false);
+                  setPattern([]);
+                  setLoginErrorMessage("");
+                }}
+                disabled={loading}
+                className="google-auth-btn"
+              >
+                RETRACER LE SCHÉMA ({MIN_PATTERN_POINTS} POINTS MIN)
               </button>
 
               <div className="divider">OU</div>
