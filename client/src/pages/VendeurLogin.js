@@ -27,7 +27,7 @@ const isNetworkOrProxyError = (error) => {
   const message = String(error?.message || "").toLowerCase();
 
   return (
-    [502, 503, 504].includes(status) ||
+    [500, 502, 503, 504].includes(status) ||
     code.includes("unavailable") ||
     code.includes("network") ||
     message.includes("failed to fetch") ||
@@ -41,23 +41,31 @@ export default function VendeurLogin() {
   const navigate = useNavigate();
   const [telephone, setTelephone] = useState("+225");
   const [pattern, setPattern] = useState([]);
+  const [lockResetKey, setLockResetKey] = useState(0);
 
   // États de contrôle progressif de l'interface
   const [phoneVerified, setPhoneVerified] = useState(false);
-  const [patternVerified, setPatternVerified] = useState(false);
+  const [showFallbackScreen, setShowFallbackScreen] = useState(false);
   const [, setFetchedIndexData] = useState(null); // lu plus nulle part (le serveur vérifie le schéma)
   const [fetchedPhoneLocal, setFetchedPhoneLocal] = useState("");
   const [loginErrorMessage, setLoginErrorMessage] = useState("");
 
   const [loading, setLoading] = useState(false);
 
+  const resetPatternSelection = () => {
+    setPattern([]);
+    setLoginErrorMessage("");
+    setLockResetKey((prev) => prev + 1);
+  };
+
   const handleResetFlow = () => {
     setPhoneVerified(false);
-    setPatternVerified(false);
+    setShowFallbackScreen(false);
     setPattern([]);
     setFetchedIndexData(null);
     setFetchedPhoneLocal("");
     setLoginErrorMessage("");
+    setLockResetKey((prev) => prev + 1);
   };
 
   // ÉTAPE 1 : Validation du numéro de téléphone pour afficher le schéma
@@ -91,8 +99,9 @@ export default function VendeurLogin() {
       setFetchedIndexData(indexData);
       setFetchedPhoneLocal(phoneLocal);
       setPhoneVerified(true);
-      setPatternVerified(false);
+      setShowFallbackScreen(false);
       setPattern([]);
+      setLockResetKey((prev) => prev + 1);
       toast.success(`Numéro reconnu. Tracez votre schéma (${MIN_PATTERN_POINTS} points minimum).`);
     } catch (error) {
       console.error("Verify Phone Error:", error);
@@ -107,7 +116,7 @@ export default function VendeurLogin() {
   };
 
   // Connexion standard (via schéma vérifié par le serveur)
-  const executeStandardLogin = async (patternToUse) => {
+  const executeStandardLogin = async (patternToUse, { openFallbackOnError = true } = {}) => {
     if (loading) return false;
     if (!fetchedPhoneLocal) {
       toast.error("Veuillez d'abord vérifier votre numéro de téléphone.");
@@ -124,6 +133,7 @@ export default function VendeurLogin() {
     setLoginErrorMessage("");
     try {
       await patternLogin(fetchedPhoneLocal, patternToUse);
+      setShowFallbackScreen(false);
       navigate("/vendeur-dashboard", { replace: true });
       return true;
     } catch (error) {
@@ -134,6 +144,8 @@ export default function VendeurLogin() {
         friendlyMessage = "Schéma incorrect pour ce numéro.";
       } else if (error?.code === "auth/too-many-requests") {
         friendlyMessage = error.message || "Trop de tentatives. Réessayez dans quelques minutes.";
+      } else if (Number(error?.status || error?.statusCode || 0) === 500) {
+        friendlyMessage = "Erreur serveur (HTTP 500). Réessayez dans un instant.";
       } else if (isNetworkOrProxyError(error)) {
         friendlyMessage =
           "Proxy ou serveur inaccessible (502/503/réseau). Vérifiez le serveur local ou Render puis réessayez.";
@@ -143,38 +155,35 @@ export default function VendeurLogin() {
 
       setLoginErrorMessage(friendlyMessage);
       toast.error(friendlyMessage);
+      if (openFallbackOnError) {
+        setShowFallbackScreen(true);
+      }
       return false;
     } finally {
       setLoading(false);
     }
   };
 
-  // ÉTAPE 2 : Changement du schéma avec avertissement dès < 4 points et auto-connexion à >= 4 points
-  const handlePatternChange = async (val) => {
+  // ÉTAPE 2 : Mise à jour du schéma sans couper la sélection à 4 points
+  const handlePatternChange = (val) => {
     const nextPattern = Array.isArray(val) ? val : [];
     setPattern(nextPattern);
     if (loginErrorMessage) setLoginErrorMessage("");
-
-    if (nextPattern.length === MIN_PATTERN_POINTS && !loading) {
-      setPatternVerified(true);
-      await executeStandardLogin(nextPattern);
-    }
   };
 
-  // Validation manuelle du schéma (bouton fallback si l'utilisateur a déjà >= 4 points)
+  // Validation manuelle du schéma (dès >= 4 points)
   const handleVerifyPattern = async () => {
     if (pattern.length < MIN_PATTERN_POINTS) {
       const msg = `Avertissement : le schéma doit contenir au moins ${MIN_PATTERN_POINTS} points (${pattern.length}/${MIN_PATTERN_POINTS}).`;
       setLoginErrorMessage(msg);
       return toast.warning(msg);
     }
-    setPatternVerified(true);
-    await executeStandardLogin(pattern);
+    await executeStandardLogin(pattern, { openFallbackOnError: false });
   };
 
   // ÉTAPE 3A : Nouvelle tentative manuelle (depuis l'écran de secours)
   const handleFinalStandardLogin = async () => {
-    await executeStandardLogin(pattern);
+    await executeStandardLogin(pattern, { openFallbackOnError: true });
   };
 
   // ÉTAPE 3B : Connexion Google directe (sans réécriture de phoneIndex depuis le client)
@@ -241,19 +250,29 @@ export default function VendeurLogin() {
                 {loading ? <Loader2 className="animate-spin" size={20} /> : <>CONTINUER <ChevronRight size={18} /></>}
               </button>
             </form>
-          ) : !patternVerified ? (
-            /* 2. SAISIE DU SCHÉMA DE SÉCURITÉ (REDIRECTION AUTO DÈS 4 POINTS) */
+          ) : !showFallbackScreen ? (
+            /* 2. SAISIE DU SCHÉMA DE SÉCURITÉ (VALIDATION MANUELLE DÈS 4 POINTS) */
             <div className="auth-form">
               <div className="pattern-section">
                 <div className="pattern-label">
                   <Lock size={14} /> DÉVERROUILLER ({pattern.length}/{MIN_PATTERN_POINTS} POINTS MIN)
                 </div>
                 <div className="pattern-wrapper">
-                  <MamboLock onChange={handlePatternChange} loading={loading} size={180} />
+                  <MamboLock
+                    key={lockResetKey}
+                    onChange={handlePatternChange}
+                    loading={loading}
+                    size={180}
+                  />
                 </div>
                 {pattern.length > 0 && pattern.length < MIN_PATTERN_POINTS && (
                   <p style={{ color: "#d97706", fontSize: "12px", fontWeight: "700", marginTop: "6px" }}>
                     Avertissement : {MIN_PATTERN_POINTS} points minimum requis pour valider le schéma.
+                  </p>
+                )}
+                {loginErrorMessage && (
+                  <p style={{ color: "#dc2626", fontSize: "12px", fontWeight: "700", marginTop: "6px" }}>
+                    {loginErrorMessage}
                   </p>
                 )}
               </div>
@@ -265,6 +284,38 @@ export default function VendeurLogin() {
               >
                 {loading ? <Loader2 className="animate-spin" size={20} /> : <>VALIDER LE SCHÉMA <LogIn size={18} /></>}
               </button>
+              <div style={{ display: "flex", gap: "8px", justifyContent: "center", marginTop: "6px" }}>
+                <button
+                  type="button"
+                  onClick={resetPatternSelection}
+                  disabled={loading}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: "#64748b",
+                    fontSize: "12px",
+                    fontWeight: "700",
+                    cursor: "pointer",
+                  }}
+                >
+                  Effacer le schéma
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowFallbackScreen(true)}
+                  disabled={loading}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: "#64748b",
+                    fontSize: "12px",
+                    fontWeight: "700",
+                    cursor: "pointer",
+                  }}
+                >
+                  Options de secours / Google
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={handleResetFlow}
@@ -301,9 +352,8 @@ export default function VendeurLogin() {
               <button
                 type="button"
                 onClick={() => {
-                  setPatternVerified(false);
-                  setPattern([]);
-                  setLoginErrorMessage("");
+                  setShowFallbackScreen(false);
+                  resetPatternSelection();
                 }}
                 disabled={loading}
                 className="google-auth-btn"

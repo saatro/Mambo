@@ -235,6 +235,10 @@ export default function App() {
       }
 
       if (firebaseUser) {
+        // Évite la redirection vers /acces : tant que le rôle n'est pas lu dans Firestore,
+        // on affiche le chargement au lieu de laisser le rôle « guest » de la session précédente.
+        setRole("loading");
+        setLoading(true);
         setUser(firebaseUser);
         setupNotifications(firebaseUser.uid);
 

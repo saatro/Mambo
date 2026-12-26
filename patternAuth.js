@@ -69,9 +69,7 @@ const WELCOME_BONUS_JETONS = 3000;
 
 export function registerPatternAuth(app, { admin, db, verifyFirebaseToken, logger = console }) {
   const SECRET = process.env.PATTERN_SECRET || process.env.VERIFY_SECRET || "";
-  const WEB_API_KEY = process.env.FIREBASE_WEB_API_KEY || "";
-  const WEB_REFERER = process.env.FIREBASE_WEB_REFERER || "";
-  const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || "ydouagoury@gmail.com").toLowerCase();
+    const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || "ydouagoury@gmail.com").toLowerCase();
   const ADMIN_UIDS = new Set(
     (process.env.ADMIN_UIDS ? process.env.ADMIN_UIDS.split(",") : DEFAULT_ADMIN_UIDS)
       .map((s) => s.trim())
@@ -80,9 +78,6 @@ export function registerPatternAuth(app, { admin, db, verifyFirebaseToken, logge
 
   if (!SECRET || SECRET.length < 16) {
     logger.warn("⚠️ patternAuth : PATTERN_SECRET absent → /api/auth/pattern-* désactivées (503).");
-  }
-  if (!WEB_API_KEY) {
-    logger.warn("⚠️ patternAuth : FIREBASE_WEB_API_KEY absent → migration des anciens comptes impossible.");
   }
 
   const FieldValue = admin.firestore.FieldValue;
@@ -182,30 +177,10 @@ export function registerPatternAuth(app, { admin, db, verifyFirebaseToken, logge
   const isBanned = (d) => !!(d && (d.banned === true || d.isBanned === true));
 
   // ── Vérification de l'ANCIEN mot de passe (comptes non migrés) ─────────────
-  async function legacyVerify(email, local, patternStr) {
-    if (!WEB_API_KEY || !email) return { ok: false, unavailable: !WEB_API_KEY };
-    const password = `MB_${patternStr}_${local.slice(-3)}`;
-    try {
-      const r = await fetch(
-        `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(WEB_API_KEY)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...(WEB_REFERER ? { Referer: WEB_REFERER } : {}) },
-          body: JSON.stringify({ email, password, returnSecureToken: false }),
-        }
-      );
-      if (r.ok) return { ok: true };
-      const j = await r.json().catch(() => ({}));
-      const msg = String(j?.error?.message || "");
-      if (/INVALID_PASSWORD|INVALID_LOGIN_CREDENTIALS|EMAIL_NOT_FOUND|MISSING_PASSWORD|USER_DISABLED/.test(msg)) {
-        return { ok: false };
-      }
-      logger.error("patternAuth legacyVerify réponse inattendue :", msg || r.status);
-      return { ok: false, unavailable: true };
-    } catch (e) {
-      logger.error("patternAuth legacyVerify :", e.message);
-      return { ok: false, unavailable: true };
-    }
+  // Migration des anciens comptes désactivée : l'application n'a que de nouveaux comptes.
+  // Un compte sans auth_pattern ne peut pas se connecter (il doit s'inscrire / se réinscrire).
+  async function legacyVerify() {
+    return { ok: false, unavailable: false };
   }
 
   // ── Enregistre le hash + remplace le mot de passe Firebase par un aléatoire ─

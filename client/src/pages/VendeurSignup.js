@@ -9,7 +9,7 @@ import jsQR from "jsqr";
 import {
   Store, Phone, MapPin,
   Image as ImageIcon, FileCheck, Navigation,
-  Loader2, QrCode, Lock, ArrowLeft, Globe, Sparkles, User
+  Loader2, QrCode, Lock, ArrowLeft, Globe, User
 } from "lucide-react";
 import { toast, ToastContainer } from "react-toastify";
 import MamboLock from "../components/MamboLock";
@@ -24,9 +24,6 @@ import "./VendeurAuth.css";
 const CLOUDINARY_PRESET = "mambo_upload";
 const CLOUDINARY_CLOUD  = "dh157ll3x";
 
-// URL du backend Render sécurisé
-const BACKEND_API_URL = "https://pwa-backend-psyy.onrender.com";
-
 const normalizePhoneLocal = (rawPhone) => {
   let digits = cleanPhone(rawPhone).replace(/\D/g, "");
   if (digits.startsWith("225") && digits.length === 13) {
@@ -40,52 +37,6 @@ const isProCat = (c) => {
   const s = String(c || "").toLowerCase().trim();
   const allowedProCats = ["supermarche", "supermarché", "boutique", "resto", "restaurant", "fastfood", "fast-food", "sante", "santé"];
   return allowedProCats.includes(s);
-};
-
-// Conversion d'un fichier image/document en Base64
-const fileToBase64 = (file) => {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.readAsDataURL(file);
-    reader.onload = () => {
-      const base64String = reader.result.split(',')[1];
-      resolve(base64String);
-    };
-    reader.onerror = (error) => reject(error);
-  });
-};
-
-// Analyse et extraction multimodale via le serveur backend Render (gemini-3.8-flash)
-const analyzeDocumentWithGemini = async (file, promptText) => {
-  const base64Data = await fileToBase64(file);
-  const mimeType = file.type || "image/jpeg";
-
-  const response = await fetch(`${BACKEND_API_URL}/api/extract-cni`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      imageBase64: base64Data,
-      mimeType: mimeType,
-      promptText: promptText,
-    }),
-  });
-
-  const data = await response.json();
-
-  if (!response.ok || !data.success) {
-    throw new Error(data.error || "Erreur de communication avec le serveur backend Mambo.");
-  }
-
-  const rawText = data.text || "";
-
-  // Extraire le bloc JSON de la réponse Gemini
-  const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-  if (jsonMatch) {
-    return JSON.parse(jsonMatch[0]);
-  }
-
-  // Si la réponse est directement du texte brut sans JSON (fallback)
-  return { text: rawText };
 };
 
 const uploadToCloudinary = async (file) => {
@@ -155,10 +106,6 @@ export default function VendeurSignup() {
   const [loadingStep, setLoadingStep] = useState("");
   const [locating, setLocating] = useState(false);
 
-  // États d'extraction & validation IA Gemini
-  const [isExtractingRccm, setIsExtractingRccm] = useState(false);
-  const [extractedRccmInfo, setExtractedRccmInfo] = useState({ raisonSociale: "", rccmNumber: "" });
-
   const [pattern, setPattern] = useState([]);
   const [categorie, setCategorie] = useState("boutique");
   const [shopImages, setShopImages] = useState([]);
@@ -213,36 +160,10 @@ export default function VendeurSignup() {
     const previewUrl = URL.createObjectURL(file);
     setPreviews((p) => ({ ...p, [type]: previewUrl }));
 
-    // 2. EXTRACTION DE LA RAISON SOCIALE ET DU RCCM VIA GEMINI (BACKEND)
+    // Document RCCM : pas d'extraction automatique avant la création du compte
+    // (le serveur exige une session). Il est vérifié par l'administration.
     if (type === "rccmDoc") {
-      setIsExtractingRccm(true);
-      toast.info("Extraction des informations du document RCCM...");
-      try {
-        const prompt = `Analyse ce document officiel RCCM. Extrais la raison sociale et le numéro RCCM.
-        Réponds STRICTEMENT sous la forme d'un objet JSON :
-        {
-          "isValidRccm": true ou false,
-          "raisonSociale": "raison sociale exacte si trouvée",
-          "rccmNumber": "numéro RCCM exact si trouvé"
-        }`;
-
-        const result = await analyzeDocumentWithGemini(file, prompt);
-
-        if (result.isValidRccm || result.rccmNumber) {
-          setExtractedRccmInfo({
-            raisonSociale: (result.raisonSociale || "").toUpperCase(),
-            rccmNumber: (result.rccmNumber || "").toUpperCase(),
-          });
-          toast.success("Informations légales RCCM extraites avec succès !");
-        } else {
-          toast.warn("Impossible de détecter le numéro RCCM sur le document.");
-        }
-      } catch (err) {
-        console.error("Erreur d'extraction RCCM:", err);
-        toast.error(err.message || "Échec de l'analyse du document RCCM.");
-      } finally {
-        setIsExtractingRccm(false);
-      }
+      toast.info("Document RCCM ajouté : il sera vérifié par l'administration.");
     }
 
     // 3. EXTRACTION DU QR WAVE (jsQR)
@@ -342,7 +263,7 @@ export default function VendeurSignup() {
     if (!files.waveQr)
       return toast.error("QR Wave obligatoire.");
 
-    const legalDocsProvided = !!(proMode && files.rccmDoc && extractedRccmInfo.rccmNumber);
+    const legalDocsProvided = !!(proMode && files.rccmDoc);
     const shopFiles = shopImages
       .map((item) => item?.file)
       .filter((f) => f instanceof File && f.size > 0);
@@ -416,12 +337,6 @@ export default function VendeurSignup() {
         method: "pattern",
         createdAt: serverTimestamp(),
 
-        ...(extractedRccmInfo.raisonSociale && {
-          raisonSociale: extractedRccmInfo.raisonSociale.toUpperCase(),
-        }),
-        ...(extractedRccmInfo.rccmNumber && {
-          rccmNumber: extractedRccmInfo.rccmNumber.toUpperCase(),
-        }),
         ...(rccmDocURL && { rccmDocURL }),
       };
 
@@ -637,7 +552,7 @@ export default function VendeurSignup() {
                   DOCUMENT LÉGAL (RCCM - ABIDJAN)
                 </div>
                 <p className="legal-intro">
-                  Téléchargez votre document RCCM : Gemini AI lira automatiquement la Raison Sociale et le N° RCCM.
+                  Téléchargez votre document RCCM : il sera vérifié par l&apos;administration avant validation de votre compte.
                 </p>
 
                 <div className="vendeur-grid-uploads" style={{ gridTemplateColumns: "1fr", marginTop: "10px" }}>
@@ -650,18 +565,6 @@ export default function VendeurSignup() {
                   />
                 </div>
 
-                {isExtractingRccm && (
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", margin: "10px 0", fontSize: "11px", color: "#6366f1", fontWeight: "bold" }}>
-                    <Sparkles size={14} className="animate-spin" /> Extraction Gemini AI du RCCM...
-                  </div>
-                )}
-
-                {extractedRccmInfo.rccmNumber && (
-                  <div style={{ background: "#f0fdf4", border: "1px solid #10b981", borderRadius: "12px", padding: "10px 14px", marginTop: "10px", fontSize: "11px", color: "#065f46" }}>
-                    ✨ <strong>Raison Sociale :</strong> {extractedRccmInfo.raisonSociale}<br />
-                    ✨ <strong>N° RCCM :</strong> {extractedRccmInfo.rccmNumber}
-                  </div>
-                )}
               </>
             )}
 
