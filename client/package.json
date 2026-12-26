@@ -100,5 +100,6 @@
   "license": "ISC",
   "devDependencies": {
     "baseline-browser-mapping": "^2.10.8"
-  }
+  },
+  "proxy": "http://localhost:10000"
 }

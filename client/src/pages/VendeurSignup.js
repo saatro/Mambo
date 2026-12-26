@@ -385,7 +385,7 @@ export default function VendeurSignup() {
         nomBoutique: form.nomBoutique.trim(),
         enseigne: form.enseigne.trim() || form.nomBoutique.trim(),
         telephone: phone,
-        telephoneE164,
+        telephoneE164: phoneE164,
         whatsappLid: "",
         email: emailTechnique,
         emailPersonnel: `${phone}@mambo.ci`,
@@ -433,7 +433,7 @@ export default function VendeurSignup() {
       await setDocWithRetry(doc(db, "phoneIndex", phoneE164), {
         uid: user.uid,
         telephone: phone,
-        telephoneE164,
+        telephoneE164: phoneE164,
         role: "vendeur",
         email: emailTechnique,
         nomBoutique: form.nomBoutique.trim()
