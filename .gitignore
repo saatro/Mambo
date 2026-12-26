@@ -1,3 +1,5 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
 # dependencies
 /node_modules
 /.pnp
@@ -9,42 +11,58 @@
 # production
 /build
 
-# android / capacitor
-android/.gradle/
-android/app/build/
-android/local.properties
-*.keystore
-*.jks
-
 # misc
 .DS_Store
-
-# environment files
 .env
+.env.*
+!.env.example
 .env.local
 .env.development.local
 .env.test.local
 .env.production.local
 
-# firebase admin keys & sensitive JSONs
-serviceAccountKey.json
-firebase-service-account.json
-*.json
-!package.json
-!package-lock.json
-!tsconfig.json
-
-# SSL certificates (⚠️ ne jamais publier)
-ssl/key.pem
-ssl/cert.pem
-
-# logs
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-*.log
-*.logc
 
+# Doublons générés par copies / téléchargements Windows (MAMBO assets)
+android/app/src/main/assets/public (*)/
+android/capacitor-cordova-android-plugins (*)/
+
+# Artefacts de build, empreintes et signatures Android
+*.apk
+*.aab
+*.apks
+*.sha256
+*.jks
+*.keystore
+*.p12
+*.pfx
+android/**/build/
+android/.gradle/
+android/local.properties
 releases/
-# release artifacts
+signing/
+# Doublons générés par copies / téléchargements Windows (MAMBO)
+client/android/app/src/main/assets/public (*)/
+client/android/capacitor-cordova-android-plugins (*)/
+
+# Artefacts de build, empreintes et signatures Android
+*.apk
+*.aab
+*.apks
+*.sha256
+*.jks
+*.keystore
+*.p12
+*.pfx
+client/android/**/build/
+client/android/.gradle/
+client/android/local.properties
 releases/
+signing/
+
+# Variables d'environnement (hors exemples)
+.env
+.env.*
+!.env.example

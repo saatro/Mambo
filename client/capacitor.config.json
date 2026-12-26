@@ -1,0 +1,9 @@
+﻿{
+  "appId": "com.mambo.livraison",
+  "appName": "Mambo",
+  "webDir": "build",
+  "server": {
+    "url": "https://mambo-livraison-service-web.onrender.com",
+    "cleartext": false
+  }
+}
