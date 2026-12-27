@@ -102,7 +102,7 @@ app.use(
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 100,
-  skip: (req) => req.path === "/api/verify/status" || req.path === "/apk",
+  skip: (req) => req.path === "/api/verify/status" || req.path === "/apk" || req.path === "/health" || req.path === "/bot/health",
   standardHeaders: true,
   legacyHeaders: false,
   message: {
@@ -112,11 +112,12 @@ const limiter = rateLimit({
 });
 app.use(limiter);
 
-app.get("/", (req, res) => {
+// Routes santé / statut bot (isolées de "/" pour laisser la racine au frontend React/Capacitor)
+app.get("/bot/health", (_req, res) => {
   res.status(200).send("🤖 Bot WhatsApp Mambo — Service opérationnel !");
 });
 
-app.get("/health", (req, res) => {
+app.get("/health", (_req, res) => {
   res.status(200).json({ status: "OK", timestamp: new Date().toISOString() });
 });
 
@@ -173,6 +174,29 @@ app.get("/apk", (_req, res) => {
   return sendAndroidApk(res, false);
 });
 
+// ==========================================
+// BUILD REACT / CAPACITOR (STATIQUE + SPA)
+// ==========================================
+const CLIENT_BUILD_CANDIDATES = [
+  path.resolve(process.cwd(), "client/build"),
+  path.resolve(process.cwd(), "client/dist"),
+];
+const CLIENT_BUILD_DIR = CLIENT_BUILD_CANDIDATES.find((dir) =>
+  fs.existsSync(path.join(dir, "index.html"))
+);
+const CLIENT_INDEX_HTML = CLIENT_BUILD_DIR ? path.join(CLIENT_BUILD_DIR, "index.html") : null;
+
+if (CLIENT_BUILD_DIR) {
+  app.use(
+    express.static(CLIENT_BUILD_DIR, {
+      index: false,
+      maxAge: "1h",
+    })
+  );
+  console.log(`🌐 Frontend statique activé depuis : ${CLIENT_BUILD_DIR}`);
+} else {
+  console.warn("⚠️ Aucun build React trouvé (client/build ou client/dist). Repli sur /bot/health pour /.");
+}
 
 // ==========================================
 // MIDDLEWARE D'AUTHENTIFICATION FIREBASE
@@ -545,6 +569,25 @@ registerPatternAuth(app, { admin, db, verifyFirebaseToken });
 
 // Paiement des commandes par SasPay (checkout hébergé + webhook signé)
 registerSaspay(app, { admin, db, verifyFirebaseToken });
+
+// Repli SPA pour React / Capacitor (en dernier après les routes API, /health, /bot/health et /apk)
+app.get("*", (req, res, next) => {
+  if (
+    req.path.startsWith("/api") ||
+    req.path.startsWith("/bot") ||
+    req.path === "/health" ||
+    req.path === "/apk"
+  ) {
+    return next();
+  }
+
+  if (CLIENT_INDEX_HTML) {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    return res.sendFile(CLIENT_INDEX_HTML);
+  }
+
+  return res.status(200).send("🤖 Bot WhatsApp Mambo — Service opérationnel !");
+});
 
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`🚀 Serveur HTTP démarré sur le port ${PORT}`);
