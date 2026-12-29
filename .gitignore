@@ -66,3 +66,8 @@ signing/
 .env
 .env.*
 !.env.example
+
+*.log
+mambo-crash*.txt
+mambo-fatal.txt
+
