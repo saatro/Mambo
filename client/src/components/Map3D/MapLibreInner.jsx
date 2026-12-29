@@ -6,7 +6,6 @@ import mapboxgl from "!mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import { getDriverMarkerIcon, getDriverIconFacing } from "../../utils/driverIcons";
 
-// Désactivé temporairement pour éviter les appels api.mapbox.com / events.mapbox.com
 const FORCE_OSM_FALLBACK = true;
 
 const MAPBOX_TOKEN = (
@@ -25,9 +24,14 @@ const OSM_RASTER_FALLBACK_STYLE = {
   sources: {
     osm: {
       type: "raster",
-      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+      tiles: [
+        "https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
+        "https://b.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
+        "https://c.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
+        "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      ],
       tileSize: 256,
-      attribution: "© OpenStreetMap",
+      attribution: "© OpenStreetMap © CARTO",
     },
   },
   layers: [
@@ -41,7 +45,7 @@ const OSM_RASTER_FALLBACK_STYLE = {
   ],
 };
 
-const DEFAULT_CENTER = [-4.03, 5.348]; // [lng, lat]
+const DEFAULT_CENTER = [-4.03, 5.348];
 const PITCH = 65;
 const SIDE_INSET = 40;
 const MANUAL_HOLD_MS = 12000;
@@ -429,6 +433,7 @@ export default function MapLibreInner({
 
   const [map, setMap] = useState(null);
   const [styleReady, setStyleReady] = useState(false);
+  const [mapError, setMapError] = useState("");
   const [resizeTick, setResizeTick] = useState(0);
   const [currentZoom, setCurrentZoom] = useState(15.2);
   const manualUntilRef = useRef(0);
@@ -513,6 +518,7 @@ export default function MapLibreInner({
     if (!containerRef.current || mapRef.current) return undefined;
 
     baseStyleLoadedRef.current = false;
+    setMapError("");
 
     const useOsmDirectly =
       FORCE_OSM_FALLBACK || fallbackLockedRef.current || !MAPBOX_TOKEN;
@@ -550,6 +556,7 @@ export default function MapLibreInner({
 
     const onLoad = () => {
       baseStyleLoadedRef.current = true;
+      setMapError("");
       ensure3DBuildingsLayer(instance);
       instance.setPitch(effectivePitch);
       setCurrentZoom(instance.getZoom());
@@ -586,23 +593,33 @@ export default function MapLibreInner({
       const msg = String(err?.message || "");
       console.warn("[Map3D] erreur carte :", status || "", url || msg || "unknown");
 
-      if (baseStyleLoadedRef.current || fallbackLockedRef.current) return;
-      const isStyleFailure =
-        status === 401 ||
-        status === 403 ||
-        url.includes("/styles/") ||
-        url.includes("api.mapbox.com") ||
-        /style|token|unauthorized|forbidden/i.test(msg);
-      if (isStyleFailure) advanceFallback();
+      if (!baseStyleLoadedRef.current && !fallbackLockedRef.current) {
+        const isStyleFailure =
+          status === 401 ||
+          status === 403 ||
+          url.includes("/styles/") ||
+          url.includes("api.mapbox.com") ||
+          /style|token|unauthorized|forbidden/i.test(msg);
+        if (isStyleFailure) {
+          advanceFallback();
+          return;
+        }
+      }
+
+      if (!styleReady) {
+        setMapError(msg || "Tuiles indisponibles (réseau/VPN)");
+      }
     };
 
     const canvas = instance.getCanvas();
     const onContextLost = (ev) => {
       ev.preventDefault();
+      setMapError("Contexte WebGL interrompu");
       console.warn("[Map3D] contexte WebGL perdu : tentative de récupération");
     };
     const onContextRestored = () => {
       if (!isAlive(instance)) return;
+      setMapError("");
       instance.resize();
       instance.triggerRepaint();
     };
@@ -643,7 +660,7 @@ export default function MapLibreInner({
       setMap(null);
       setStyleReady(false);
     };
-  }, [effectivePitch, mapStyleUrl, syncMarkersAgainstPanelHeight]);
+  }, [effectivePitch, mapStyleUrl, syncMarkersAgainstPanelHeight, styleReady]);
 
   useEffect(() => {
     if (!isAlive(map)) return;
@@ -1039,9 +1056,29 @@ export default function MapLibreInner({
   ]);
 
   return (
-    <div
-      ref={containerRef}
-      style={{ width: "100%", height: "100%", position: "absolute", inset: 0 }}
-    />
+    <div style={{ width: "100%", height: "100%", position: "absolute", inset: 0 }}>
+      <div
+        ref={containerRef}
+        style={{ width: "100%", height: "100%", position: "absolute", inset: 0 }}
+      />
+      {mapError && !styleReady ? (
+        <div
+          style={{
+            position: "absolute",
+            top: `${controlsTopOffset}px`,
+            left: "16px",
+            zIndex: 20,
+            background: "rgba(15, 23, 42, 0.88)",
+            color: "#ffffff",
+            fontSize: "12px",
+            padding: "6px 10px",
+            borderRadius: "8px",
+            pointerEvents: "none",
+          }}
+        >
+          Carte : {mapError}
+        </div>
+      ) : null}
+    </div>
   );
 }
