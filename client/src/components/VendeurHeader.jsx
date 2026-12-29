@@ -10,9 +10,10 @@ export default function VendeurHeader({ user, pendingCount = 0, onProfileClick, 
     <header style={{
       background: '#ffffff',
       borderBottom: '1px solid #e2e8f0',
-      padding: '12px 16px',
+      padding: '55px 13px',
       position: 'sticky',
-      top: 0,
+      top: '0px',
+      marginBottom: '10px',
       zIndex: 100,
       boxShadow: '0 2px 10px rgba(0, 0, 0, 0.03)',
       width: '100%',
@@ -31,8 +32,8 @@ export default function VendeurHeader({ user, pendingCount = 0, onProfileClick, 
         >
           <div style={{
             position: 'relative',
-            width: '42px',
-            height: '42px',
+            width: '50px',
+            height: '50px',
             borderRadius: '12px',
             overflow: 'hidden',
             border: '1px solid #e2e8f0',
@@ -41,7 +42,7 @@ export default function VendeurHeader({ user, pendingCount = 0, onProfileClick, 
             <img src={boutiqueLogo} alt={boutiqueNom} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             <span style={{
               position: 'absolute',
-              bottom: '2px',
+              bottom: '1px',
               right: '2px',
               width: '10px',
               height: '10px',
@@ -51,8 +52,8 @@ export default function VendeurHeader({ user, pendingCount = 0, onProfileClick, 
             }}></span>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column' }}>
-            <h2 style={{ fontSize: '10px', fontWeight: '700', color: '#0f172a', margin: 0, lineHeight: 1.2 }}>{boutiqueNom}</h2>
-            <span style={{ fontSize: '10px', fontWeight: '600', color: '#6d28d9' }}>Vendeur Vérifié</span>
+            <h2 style={{ fontSize: '15px', fontWeight: '700', color: '#0f172a', margin: 0, lineHeight: 1.2 }}>{boutiqueNom}</h2>
+            <span style={{ fontSize: '11px', fontWeight: '600', color: '#6d28d9' }}>Vendeur Vérifié</span>
           </div>
         </div>
 

@@ -1,22 +1,26 @@
 /* ═══════════════════════════════════════════════════════════
    1. MASTER RESET & LOCK BODY
    ═══════════════════════════════════════════════════════════ */
-  :root {
+:root {
   --primary: #7210b9;
   --primary-hover: #059669;
   --bg-color: #ffffff;
   --card-bg: #f8fafc;
   --text-main: #0f172a;
+  --text-title: #f2f3f4;
   --text-muted: #64748b;
   --border-color: #e2e8f0;
   --border-focus: #7210b9;
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.04);
   --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.04);
   --shadow-lg: 0 10px 15px -3px rgba(16, 185, 129, 0.12);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .premium-container {
   height: 100vh;
+  height: 100dvh;
   background: var(--bg-color);
   color: var(--text-main);
   display: flex;
@@ -25,42 +29,6 @@
   position: relative;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
-
-.premium-header {
-  padding: 20px 16px 14px;
-  height: 111px;
-  text-align: center;
-  position: relative;
-  background: #4f0991;
-  color: #ffffff;
-  border-bottom: 5px solid rgba(233, 195, 5, 0.9);
-  border-radius: 0 0 28px 28px;
-  z-index: 10;
-  margin-bottom: 55px;
-  justify-items: center;
-}
-
-.premium-header h1 {
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.5px;
-  margin: 0 0 2px 0;
-  color: #ffffff;
-}
-
-.premium-header p {
-  font-size: 11px;
-  color: #ffffff;
-  font-weight: 600;
-  margin: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-}
-
-
-
 
 /* ═══════════════════════════════════════════════════════════
    2. LE SCROLLEUR (MOTEUR DE CENTRAGE)
@@ -71,20 +39,17 @@
   left: 0;
   right: 0;
   bottom: 0;
-  overflow-y: auto; /* Active le scroll automatique si besoin */
-  -webkit-overflow-scrolling: touch; /* Fluidité iOS */
-  
-  /* --- Le Secret du Centrage Parfait --- */
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+
   display: flex;
   flex-direction: column;
-  align-items: center; /* Centre horizontalement la carte */
-  justify-content: flex-start; /* Commence en haut pour ne pas rogner */
-  
-  /* Gros paddings pour l'encoche du téléphone et le bouton submit */
-  padding: 90px 15px 100px; 
+  align-items: center;
+  justify-content: flex-start;
+
+  padding: calc(var(--safe-top) + 90px) 15px calc(var(--safe-bottom) + 100px);
 }
 
-/* Scrollbar très discrète */
 .auth-wrapper::-webkit-scrollbar {
   width: 4px;
 }
@@ -92,8 +57,6 @@
   background: rgba(16, 185, 129, 0.1);
   border-radius: 10px;
 }
-
-
 
 /* ═══════════════════════════════════════════════════════════
    3. LA CARTE (MASTER GLASS)
@@ -105,7 +68,6 @@
   background: #ffffff;
   border-radius: 35px;
   padding: 30px 24px;
-  /* Ombre plus douce et moderne adaptée au fond clair #fafbfc */
   box-shadow: 0 20px 40px rgba(148, 163, 184, 0.15);
   flex-shrink: 0;
   margin-bottom: 30px;
@@ -117,15 +79,13 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
-
-
 /* ═══════════════════════════════════════════════════════════
    4. PHOTO DE PROFIL (CENTRAGE ABSOLU)
    ═══════════════════════════════════════════════════════════ */
 .upload-section-client {
   display: flex;
   flex-direction: column;
-  align-items: center; /* Centre la photo et le label */
+  align-items: center;
   justify-content: center;
   margin-bottom: 25px;
   cursor: pointer;
@@ -137,9 +97,9 @@
   border-radius: 50%;
   background: #f1f5f9;
   border: 4px solid #fff;
-  box-shadow: 0 10px 25px rgba(0,0,0,0.08);
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.08);
   position: relative;
-  overflow: visible; /* Pour laisser dépasser le badge cam */
+  overflow: visible;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -147,13 +107,13 @@
 }
 
 .placeholder-card.has-image {
-  border-color: #6d10b9; /* Bordure verte quand l'image est chargée */
+  border-color: #6d10b9;
 }
 
 .placeholder-card.circular img {
   width: 100%;
   height: 100%;
-  object-fit: cover; /* Recadre l'image proprement */
+  object-fit: cover;
   border-radius: 50%;
 }
 
@@ -230,14 +190,14 @@
 .cni-preview img {
   width: 100%;
   height: 100%;
-  object-fit: cover; /* Centre l'image CNI dans le rectangle */
+  object-fit: cover;
 }
 
 .change-overlay {
   position: absolute;
   bottom: 0;
   width: 100%;
-  background: rgba(0,0,0,0.6);
+  background: rgba(0, 0, 0, 0.6);
   color: white;
   font-size: 10px;
   padding: 8px;
@@ -257,9 +217,9 @@
   margin: 5px 0;
   display: flex;
   flex-direction: column;
-  align-items: center; /* Centre le Mambo Lock horizontalement */
+  align-items: center;
   justify-content: center;
-  touch-action: none; /* TRÈS IMPORTANT : Bloque le scroll pendant le dessin */
+  touch-action: none;
 }
 
 .lock-title {
@@ -368,11 +328,20 @@
 }
 
 .back-btn-float {
-  position: fixed; top: 25px; left: 20px; z-index: 100;
-  background: rgba(101, 15, 240, 0.671); backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.2); color: white;
-  width: 45px; height: 45px; border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
+  position: fixed;
+  top: calc(var(--safe-top) + 25px);
+  left: 20px;
+  z-index: 100;
+  background: rgba(101, 15, 240, 0.671);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: white;
+  width: 45px;
+  height: 45px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .animate-spin {
@@ -382,4 +351,65 @@
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
+}
+
+/* ═══════════════════════════════════════════════════════════
+   9. EN-TÊTE & ZONE DE SCROLL (PageInscriptionClient.js)
+   ═══════════════════════════════════════════════════════════ */
+.premium-container .premium-header {
+  position: relative;
+  flex-shrink: 0;
+  width: 100%;
+  padding: calc(var(--safe-top) + 16px) 56px 14px 56px;
+  text-align: center;
+  background: var(--bg-color);
+  border-bottom: 1px solid var(--border-color);
+  z-index: 20;
+}
+
+.premium-container .premium-header h1 {
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--text-title);
+  margin: 34px 0 0;
+}
+
+.premium-container .premium-header p {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-title);
+  margin: 4px 0 0;
+  letter-spacing: 0.5px;
+}
+
+.premium-container .premium-header .back-btn {
+  position: absolute;
+  left: 16px;
+  top: calc(var(--safe-top) + 12px);
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--border-color);
+  background: #f8fafc;
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.premium-container .card-header {
+  flex-shrink: 0;
+  padding: 10px 20px 6px;
+  text-align: center;
+  color: var(--text-muted);
+  letter-spacing: 1px;
+}
+
+.premium-container .premium-scroll-zone {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px 16px calc(var(--safe-bottom) + 32px);
 }

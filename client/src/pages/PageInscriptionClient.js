@@ -220,7 +220,7 @@ export default function PageInscriptionClient() {
         <p>Inscription Client Partenaire</p>
       </div>
       <div className="card-header">
-          <span style={{fontSize:'12px', fontWeight:'bold'}}>IDENTITÉ</span></div>
+          <span style={{fontSize:'10px', fontWeight:'bold'}}>IDENTITÉ</span></div>
 
       <div className="premium-scroll-zone">
         <form onSubmit={handleRegister} className="auth-form">

@@ -28,17 +28,8 @@ export async function initNativeApp() {
     console.warn('LocalNotifications init error:', err);
   }
 
-  // 3. Demande d'autorisation et enregistrement pour les notifications push (FCM)
+  // 3. Listeners push (enregistrés en amont pour ne rien perdre)
   try {
-    let permStatus = await PushNotifications.checkPermissions();
-    if (permStatus.receive === 'prompt') {
-      permStatus = await PushNotifications.requestPermissions();
-    }
-
-    if (permStatus.receive === 'granted') {
-      await PushNotifications.register();
-    }
-
     PushNotifications.addListener('registration', (token) => {
       console.log('Push registration token:', token.value);
       // À envoyer à votre backend si vous gérez les push ciblés par utilisateur/livreur
@@ -56,6 +47,20 @@ export async function initNativeApp() {
       console.log('Action sur notification:', notification);
     });
   } catch (err) {
-    console.warn('PushNotifications init error:', err);
+    console.warn('PushNotifications listeners error:', err);
+  }
+
+  // 4. Demande d'autorisation et enregistrement FCM (protégé individuellement)
+  try {
+    let permStatus = await PushNotifications.checkPermissions();
+    if (permStatus.receive === 'prompt') {
+      permStatus = await PushNotifications.requestPermissions();
+    }
+
+    if (permStatus.receive === 'granted') {
+      await PushNotifications.register();
+    }
+  } catch (err) {
+    console.warn('PushNotifications register error:', err);
   }
 }

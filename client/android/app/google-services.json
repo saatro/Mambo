@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "534110018801",
+    "project_id": "livraison-moto",
+    "storage_bucket": "livraison-moto.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:534110018801:android:ce254e3c4eed7a8bf39d50",
+        "android_client_info": {
+          "package_name": "com.mambo.livraison"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "534110018801-8qklvv6uf6tmmc06b948sct2uekkk3r7.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAQRBSlMuRs2Y41XfNn40UmBx7x4UI8_O4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "534110018801-8qklvv6uf6tmmc06b948sct2uekkk3r7.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

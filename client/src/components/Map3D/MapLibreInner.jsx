@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import mapboxgl from "mapbox-gl";
+// Le préfixe « ! » empêche Babel (Create React App) de retranspiler mapbox-gl : sinon son
+// worker est cassé (erreurs « Cannot read properties of undefined » à chaque tuile).
+// eslint-disable-next-line import/no-webpack-loader-syntax
+import mapboxgl from "!mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import { getDriverMarkerIcon, getDriverIconFacing } from "../../utils/driverIcons";
+
+// Désactivé temporairement pour éviter les appels api.mapbox.com / events.mapbox.com
+const FORCE_OSM_FALLBACK = true;
 
 const MAPBOX_TOKEN = (
   process.env.REACT_APP_MAPBOX_TOKEN ||
@@ -12,6 +18,27 @@ const MAPBOX_TOKEN = (
 const MAP_STYLES = {
   streets: "mapbox://styles/mapbox/streets-v12",
   voyager: "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json",
+};
+
+const OSM_RASTER_FALLBACK_STYLE = {
+  version: 8,
+  sources: {
+    osm: {
+      type: "raster",
+      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+      tileSize: 256,
+      attribution: "© OpenStreetMap",
+    },
+  },
+  layers: [
+    {
+      id: "osm-tiles",
+      type: "raster",
+      source: "osm",
+      minzoom: 0,
+      maxzoom: 19,
+    },
+  ],
 };
 
 const DEFAULT_CENTER = [-4.03, 5.348]; // [lng, lat]
@@ -393,7 +420,8 @@ export default function MapLibreInner({
   const pickupMarkerRef = useRef(null);
   const driverMarkersRef = useRef(new Map());
   const landmarkMarkersRef = useRef(new Map());
-  const fallbackStepRef = useRef(0);
+  const fallbackLockedRef = useRef(FORCE_OSM_FALLBACK);
+  const baseStyleLoadedRef = useRef(false);
   const bottomInsetRef = useRef(bottomInset);
   bottomInsetRef.current = bottomInset;
 
@@ -483,15 +511,19 @@ export default function MapLibreInner({
   useEffect(() => {
     ensureMarkerStyles();
     if (!containerRef.current || mapRef.current) return undefined;
-    fallbackStepRef.current = 0;
 
-    if (MAPBOX_TOKEN) {
+    baseStyleLoadedRef.current = false;
+
+    const useOsmDirectly =
+      FORCE_OSM_FALLBACK || fallbackLockedRef.current || !MAPBOX_TOKEN;
+
+    if (!useOsmDirectly) {
       mapboxgl.accessToken = MAPBOX_TOKEN;
     }
 
-    const startStyle = MAPBOX_TOKEN
-      ? mapStyleUrl || MAP_STYLES.streets
-      : MAP_STYLES.voyager;
+    const startStyle = useOsmDirectly
+      ? OSM_RASTER_FALLBACK_STYLE
+      : mapStyleUrl || MAP_STYLES.streets;
 
     const instance = new mapboxgl.Map({
       container: containerRef.current,
@@ -503,27 +535,28 @@ export default function MapLibreInner({
       bearing: 0,
       antialias: true,
       attributionControl: false,
+      collectResourceTiming: false,
     });
 
     instance.addControl(new mapboxgl.NavigationControl({ visualizePitch: true }), "top-right");
     instance.addControl(new mapboxgl.AttributionControl({ compact: true }), "bottom-left");
 
     const advanceFallback = () => {
-      if (!isAlive(instance)) return;
-      if (MAPBOX_TOKEN && fallbackStepRef.current === 0) {
-        fallbackStepRef.current = 1;
-        instance.setStyle(MAP_STYLES.streets);
-      } else if (fallbackStepRef.current < 2) {
-        fallbackStepRef.current = 2;
-        instance.setStyle(MAP_STYLES.voyager);
-      }
+      if (!isAlive(instance) || fallbackLockedRef.current) return;
+      fallbackLockedRef.current = true;
+      baseStyleLoadedRef.current = false;
+      instance.setStyle(OSM_RASTER_FALLBACK_STYLE);
     };
 
     const onLoad = () => {
+      baseStyleLoadedRef.current = true;
       ensure3DBuildingsLayer(instance);
       instance.setPitch(effectivePitch);
       setCurrentZoom(instance.getZoom());
       setStyleReady(true);
+      requestAnimationFrame(() => {
+        if (isAlive(instance)) instance.resize();
+      });
       syncMarkersAgainstPanelHeight();
     };
 
@@ -531,6 +564,9 @@ export default function MapLibreInner({
       ensure3DBuildingsLayer(instance);
       instance.setPitch(effectivePitch);
       setStyleReady(true);
+      requestAnimationFrame(() => {
+        if (isAlive(instance)) instance.resize();
+      });
       syncMarkersAgainstPanelHeight();
     };
 
@@ -544,11 +580,34 @@ export default function MapLibreInner({
     };
 
     const onError = (e) => {
-      const status = e?.error?.status;
-      if (!status || [401, 403, 404, 429].includes(status)) {
-        advanceFallback();
-      }
+      const err = e?.error;
+      const status = err?.status;
+      const url = String(err?.url || "");
+      const msg = String(err?.message || "");
+      console.warn("[Map3D] erreur carte :", status || "", url || msg || "unknown");
+
+      if (baseStyleLoadedRef.current || fallbackLockedRef.current) return;
+      const isStyleFailure =
+        status === 401 ||
+        status === 403 ||
+        url.includes("/styles/") ||
+        url.includes("api.mapbox.com") ||
+        /style|token|unauthorized|forbidden/i.test(msg);
+      if (isStyleFailure) advanceFallback();
     };
+
+    const canvas = instance.getCanvas();
+    const onContextLost = (ev) => {
+      ev.preventDefault();
+      console.warn("[Map3D] contexte WebGL perdu : tentative de récupération");
+    };
+    const onContextRestored = () => {
+      if (!isAlive(instance)) return;
+      instance.resize();
+      instance.triggerRepaint();
+    };
+    canvas.addEventListener("webglcontextlost", onContextLost, false);
+    canvas.addEventListener("webglcontextrestored", onContextRestored, false);
 
     instance.on("load", onLoad);
     instance.on("style.load", onStyleLoad);
@@ -562,7 +621,12 @@ export default function MapLibreInner({
     mapRef.current = instance;
     setMap(instance);
 
+    const resizeTimer = setTimeout(() => {
+      if (isAlive(instance)) instance.resize();
+    }, 250);
+
     return () => {
+      clearTimeout(resizeTimer);
       instance.off("load", onLoad);
       instance.off("style.load", onStyleLoad);
       instance.off("zoomend", onZoomEnd);
@@ -571,6 +635,8 @@ export default function MapLibreInner({
       instance.off("pitch", onMoveOrResize);
       instance.off("resize", onMoveOrResize);
       instance.off("error", onError);
+      canvas.removeEventListener("webglcontextlost", onContextLost, false);
+      canvas.removeEventListener("webglcontextrestored", onContextRestored, false);
       removedMaps.add(instance);
       instance.remove();
       mapRef.current = null;

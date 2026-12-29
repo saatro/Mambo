@@ -188,7 +188,7 @@ button:disabled, a.ur-wave-btn-timeline[disabled] {
 
 .ur-back {
   position: absolute;
-  top: 20px;
+  top: 30px;
   left: 20px;
   background: #fff;
   border: 1px solid var(--ur-border);

@@ -1,7 +1,7 @@
 /* Container Principal */
 .mes-courses-container {
   min-height: 100vh;
-  background: #0f172a; /* Bleu nuit très sombre */
+  background: #f8f8f8; /* Bleu nuit très sombre */
   color: #f8fafc;
   padding-bottom: 90px; /* Espace pour le footer */
   font-family: 'Inter', system-ui, sans-serif;
@@ -12,26 +12,28 @@
   position: sticky;
   top: 0;
   z-index: 50;
-  background: rgba(15, 23, 42, 0.8);
+  background: rgba(248, 248, 248, 0.933);
   backdrop-filter: blur(12px);
-  padding: 20px 16px 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  padding: 89px 16px 10px;
+  border-bottom: 4px solid rgba(202, 202, 201, 0.337);
+  border-radius: 0 0 28px 28px;
 }
 
+
 .courses-header h1 {
-  font-size: 1.5rem;
+  font-size: 1.3rem;
   font-weight: 800;
   letter-spacing: -0.5px;
-  margin-bottom: 15px;
-  background: linear-gradient(90deg, #f8fafc, #94a3b8);
-  -webkit-background-clip: text;
+  margin-bottom: 13px;
+  background: linear-gradient(90deg, #141414, #500295);
+  
   -webkit-text-fill-color: transparent;
 }
 
 /* Système de Onglets (Tabs) */
 .tabs {
   display: flex;
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(208, 151, 251, 0.229);
   padding: 4px;
   border-radius: 14px;
   gap: 4px;
@@ -50,9 +52,9 @@
 }
 
 .tab.active {
-  background: #10b981; /* Vert Mambo */
+  background: #8203f9; /* Vert Mambo */
   color: white;
-  box-shadow: 0 4px 15px rgba(16, 185, 129, 0.3);
+  box-shadow: 0 4px 15px rgba(89, 16, 185, 0.3);
 }
 
 /* Liste des cartes */

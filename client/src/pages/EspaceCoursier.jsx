@@ -6,6 +6,7 @@ import { useNavigate, useLocation } from "react-router-dom";
 import { auth, db } from "../firebase";
 import { openWhatsApp } from "../mamboUtils";
 import PhoneVerifyGate from "../components/PhoneVerifyGate";
+import "./EspaceCoursier.css";
 
 const ARRIVED_STATUSES = ["arrived_at_pickup", "in_transit", "completed"];
 

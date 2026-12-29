@@ -1,103 +1,146 @@
+/* =========================================================
+   PROFIL CLIENT — MINIMALISTE / MODERNE
+   Les noms de classes sont inchangés : remplacement direct.
+   CORRECTIF DÉFILEMENT : la page a maintenant une hauteur fixe
+   (100dvh) et seule la zone .profil-scroll-zone défile.
+   Avant : min-height + overflow:hidden → le contenu était rogné
+   et impossible à faire défiler.
+   ========================================================= */
+
 :root {
-  --primary: #10b981;
-  --primary-hover: #059669;
-  --bg-color: #ffffff;
-  --card-bg: #f8fafc;
-  --text-main: #0f172a;
-  --text-muted: #64748b;
-  --border-color: #e2e8f0;
-  --border-focus: #10b981;
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.04);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.04);
-  --shadow-lg: 0 10px 15px -3px rgba(16, 185, 129, 0.12);
+  --brand-emerald: #10b981;
+  --brand-emerald-dark: #059669;
+  --brand-emerald-glow: rgba(16, 185, 129, 0.18);
+  --surface-page: #f6f7f9;
+  --surface-card: #ffffff;
+  --surface-muted: #f1f4f7;
+  --surface-obsidian: #0b1220;
+  --surface-obsidian-2: #162033;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #6b7a90;
+  --text-on-dark: #f8fafc;
+  --border-subtle: rgba(15, 23, 42, 0.07);
+  --border-strong: rgba(15, 23, 42, 0.14);
+  --danger: #ef4444;
+  --danger-soft: rgba(239, 68, 68, 0.08);
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px -16px rgba(15, 23, 42, 0.12);
+  --shadow-obsidian: 0 18px 32px -18px rgba(11, 18, 32, 0.6);
+  --shadow-cta: 0 12px 22px -12px rgba(16, 185, 129, 0.6);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/* ---------- Page : hauteur fixe, seule la zone centrale défile ---------- */
 .profil-client-page {
   height: 100vh;
-  background: var(--bg-color);
-  color: var(--text-main);
+  height: 100dvh;
+  background: var(--surface-page);
+  color: var(--text-primary);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   position: relative;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* HEADER HARMONISÉ */
+/* ---------- En-tête ---------- */
 .profil-header {
-  padding: 20px 16px 14px;
-  text-align: center;
-  position: relative;
-  background: #ffffff;
-  border-bottom: 1px solid var(--border-color);
-  box-shadow: var(--shadow-sm);
+  flex-shrink: 0;
+  padding: calc(max(var(--safe-top), 55px) + 8px) 16px 12px;
+  background: rgba(246, 247, 249, 0.82);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  border-bottom: 4px solid rgba(202, 202, 201, 0.648);
+  border-radius: 0 0 28px 28px;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  z-index: 10;
+  
+  gap: 12px;
+  z-index: 20;
 }
 
 .profil-header h1 {
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.5px;
-  margin: 0;
-  color: var(--text-main);
+  flex: 1;
+  
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin: 20px 20px 20px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.back-btn,
-.edit-btn,
-.cancel-btn {
-  background: #f1f5f9;
-  border: none;
-  color: var(--text-main);
-  width: 38px;
-  height: 38px;
+.back-btn {
+  width: 35px;
+  height: 35px;
+  top: 40px;
+  flex-shrink: 0;
   border-radius: 12px;
-  display: flex;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.2s ease;
+  box-shadow: var(--shadow-xs);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.15s ease, background-color 0.18s ease, border-color 0.18s ease;
 }
 
-.back-btn:hover,
-.edit-btn:hover {
-  background: #e2e8f0;
+.back-btn:hover {
+  background: var(--surface-muted);
+  border-color: var(--border-strong);
 }
 
-.edit-btn {
-  background: rgba(16, 185, 129, 0.1);
-  color: var(--primary);
-}
-
-.cancel-btn {
-  background: rgba(239, 68, 68, 0.1);
-  color: #ef4444;
-}
-
-/* ZONE DE DÉFILEMENT */
+/* ---------- Zone de défilement ---------- */
 .profil-scroll-zone {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;                       /* indispensable pour qu'un enfant flex puisse défiler */
   overflow-y: auto;
-  padding: 16px 16px 100px;
-  max-width: 500px;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  scroll-behavior: smooth;
+  padding: 18px 16px calc(120px + var(--safe-bottom));
+  max-width: 520px;
   width: 100%;
   margin: 0 auto;
   box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(15, 23, 42, 0.18) transparent;
 }
 
-/* CARTE AVATAR PRO */
+.profil-scroll-zone::-webkit-scrollbar {
+  width: 4px;
+}
+
+.profil-scroll-zone::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.18);
+  border-radius: 4px;
+}
+
+/* ---------- Carte identité ---------- */
 .profile-avatar-card {
-  background: var(--card-bg);
-  border: 1px solid var(--border-color);
-  border-radius: 20px;
-  padding: 20px;
-  margin-bottom: 16px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 16px;
   display: flex;
   align-items: center;
   gap: 16px;
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-card);
 }
 
 .avatar-wrapper {
@@ -106,16 +149,17 @@
 }
 
 .avatar {
-  width: 64px;
-  height: 64px;
+  width: 68px;
+  height: 68px;
   border-radius: 50%;
-  background: rgba(16, 185, 129, 0.1);
-  color: var(--primary);
+  background: var(--surface-muted);
+  color: var(--text-muted);
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border: 2px solid var(--border-color);
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.3);
 }
 
 .avatar img {
@@ -124,312 +168,446 @@
   object-fit: cover;
 }
 
-.change-photo-btn {
-  position: absolute;
-  bottom: 0;
-  right: 0;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  border: 2px solid white;
-  background: var(--primary);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
 .profile-info-text {
   flex: 1;
+  min-width: 0;
 }
 
 .profile-name {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 800;
-  color: var(--text-main);
-  margin: 0 0 6px 0;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  margin: 0 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .profile-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  background: rgba(16, 185, 129, 0.1);
-  border: 1px solid rgba(16, 185, 129, 0.2);
-  padding: 3px 10px;
-  border-radius: 20px;
+  gap: 5px;
+  background: rgba(16, 185, 129, 0.09);
+  padding: 4px 10px;
+  border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
-  color: var(--primary);
+  letter-spacing: 0.01em;
+  color: var(--brand-emerald-dark);
 }
 
-/* BLOC SOLDE & RECHARGEMENT STYLISÉ */
+.profile-badge.is-neutral {
+  background: var(--surface-muted);
+  color: var(--text-muted);
+}
+
+/* ---------- Carte solde ---------- */
 .profil-solde-card {
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.1) 0%, rgba(5, 150, 105, 0.05) 100%);
-  border: 1.5px solid rgba(16, 185, 129, 0.3);
-  border-radius: 20px;
-  padding: 16px 20px;
-  margin-bottom: 16px;
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, var(--surface-obsidian) 0%, var(--surface-obsidian-2) 100%);
+  border-radius: var(--radius-lg);
+  padding: 18px 18px 18px 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 14px;
   cursor: pointer;
-  transition: all 0.2s ease;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-obsidian);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.18s ease, box-shadow 0.2s ease;
 }
 
-.profil-solde-card:hover {
-  border-color: var(--primary);
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-md);
+.profil-solde-card::after {
+  content: "";
+  position: absolute;
+  top: -50%;
+  right: -10%;
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.22), transparent 70%);
+  pointer-events: none;
+}
+
+.profil-solde-card:active {
+  transform: scale(0.99);
+}
+
+@media (hover: hover) {
+  .profil-solde-card:hover {
+    transform: translateY(-2px);
+  }
 }
 
 .solde-left {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 14px;
+  min-width: 0;
 }
 
 .solde-icon-box {
   width: 44px;
   height: 44px;
-  border-radius: 12px;
-  background: var(--primary);
-  color: white;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #6ee7b7;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 4px 10px rgba(16, 185, 129, 0.3);
 }
 
 .solde-title {
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  color: rgba(248, 250, 252, 0.62);
   display: block;
 }
 
 .solde-amount {
-  font-size: 18px;
-  font-weight: 900;
-  color: var(--primary-hover);
-  margin-top: 2px;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--text-on-dark);
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
 }
 
 .solde-recharge-action {
-  background: var(--primary);
+  position: relative;
+  z-index: 1;
+  background: var(--brand-emerald);
   border: none;
-  color: white;
-  padding: 8px 14px;
-  border-radius: 10px;
-  font-size: 11px;
+  color: #04261a;
+  min-height: 38px;
+  padding: 9px 14px;
+  border-radius: 12px;
+  font-size: 12px;
   font-weight: 800;
-  display: flex;
+  font-family: inherit;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
   cursor: pointer;
-  transition: background 0.2s ease;
+  flex-shrink: 0;
+  transition: background-color 0.18s ease, transform 0.15s ease;
 }
 
 .solde-recharge-action:hover {
-  background: var(--primary-hover);
+  background: #34d399;
 }
 
-/* STATISTIQUES */
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-  margin-bottom: 16px;
+.solde-recharge-action:active {
+  transform: scale(0.96);
 }
 
-.stat-card {
-  background: var(--card-bg);
-  border: 1px solid var(--border-color);
-  border-radius: 16px;
-  padding: 14px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  box-shadow: var(--shadow-sm);
-}
-
-.stat-card svg {
-  color: var(--primary);
-  flex-shrink: 0;
-}
-
-.stat-value {
-  font-size: 18px;
-  font-weight: 800;
-  color: var(--text-main);
-  line-height: 1.1;
-}
-
-.stat-label {
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-/* FORMULAIRE & CARTES */
+/* ---------- Carte des champs ---------- */
 .glass-card {
-  background: var(--card-bg);
-  border: 1px solid var(--border-color);
-  border-radius: 20px;
-  padding: 18px;
-  margin-bottom: 16px;
-  box-shadow: var(--shadow-md);
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 4px 18px;
+  box-shadow: var(--shadow-card);
 }
 
-.card-header {
-  color: var(--text-muted);
-  font-size: 10px;
-  font-weight: 700;
-  margin-bottom: 14px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  letter-spacing: 0.5px;
+.field {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
-.input-group {
-  margin-bottom: 14px;
+.field:last-child {
+  border-bottom: none;
 }
 
-.input-group:last-of-type {
-  margin-bottom: 0;
-}
-
-.input-group label {
+.field label {
   display: block;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-muted);
-  margin-bottom: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.3px;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+  transition: color 0.18s ease;
 }
 
-/* ALIGNEMENT PARFAIT DES INPUTS ET ICÔNES */
-.input-wrap {
+.field:focus-within label {
+  color: var(--brand-emerald-dark);
+}
+
+/* Champ toujours visible comme une zone de saisie */
+.field-box {
   position: relative;
   display: flex;
   align-items: center;
-  width: 100%;
+  background: var(--surface-muted);
+  border: 1.5px solid transparent;
+  border-radius: 14px;
+  transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
-.input-icon {
+.field-box:focus-within {
+  background: #ffffff;
+  border-color: var(--brand-emerald);
+  box-shadow: 0 0 0 4px var(--brand-emerald-glow);
+}
+
+.field-icon {
   position: absolute;
   left: 14px;
   color: var(--text-muted);
   pointer-events: none;
-  z-index: 2;
 }
 
-.pro-input {
+.field-box:focus-within .field-icon {
+  color: var(--brand-emerald-dark);
+}
+
+.field-box input,
+.field-box textarea {
   width: 100%;
-  padding: 11px 14px 11px 42px;
-  background: #ffffff;
-  border: 1.5px solid var(--border-color);
-  border-radius: 12px;
-  color: var(--text-main);
+  min-width: 0;
   box-sizing: border-box;
-  font-weight: 600;
-  font-size: 13px;
-  transition: all 0.2s ease;
-}
-
-.pro-input:focus {
+  background: transparent;
+  border: none;
   outline: none;
-  border-color: var(--border-focus);
-  box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.1);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 16px;               /* 16px : pas de zoom automatique sur iOS */
+  line-height: 1.4;
+  padding: 14px 14px 14px 42px;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
-.pro-input.disabled {
-  background: #f1f5f9;
-  color: #94a3b8;
-  cursor: not-allowed;
-}
-
-.input-group small {
+.field-box textarea {
+  resize: none;
   display: block;
-  margin-top: 4px;
-  font-size: 11px;
-  color: var(--text-muted);
-  font-style: italic;
+  white-space: normal;
+  overflow-wrap: anywhere;       /* l'adresse reste entièrement visible, sur plusieurs lignes */
 }
 
-/* BOUTON ENREGISTRER FIXE / STICKY */
+.field-box.is-area .field-icon {
+  top: 16px;
+}
+
+.field-box input::placeholder,
+.field-box textarea::placeholder {
+  color: var(--text-muted);
+  font-weight: 500;
+  opacity: 0.55;
+}
+
+/* Numéro : consultable mais non modifiable */
+.field-box.is-locked {
+  background: transparent;
+  border-color: var(--border-subtle);
+}
+
+.field-box.is-locked input {
+  color: var(--text-secondary);
+  -webkit-text-fill-color: var(--text-secondary);
+  padding-right: 40px;
+}
+
+.field-lock {
+  position: absolute;
+  right: 14px;
+  color: var(--text-muted);
+  opacity: 0.7;
+}
+
+/* ---------- Boutons d'action ---------- */
+.header-spacer {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+}
+
+.save-btn-header {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  border: none;
+  background: var(--brand-emerald);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: var(--shadow-cta);
+  transition: transform 0.15s ease, background-color 0.18s ease;
+}
+
+.save-btn-header:active {
+  transform: scale(0.94);
+}
+
+.save-btn-header:disabled {
+  opacity: 0.7;
+}
+
+.save-row {
+  display: flex;
+  gap: 10px;
+}
+
+.save-row .btn-sticky {
+  flex: 1;
+}
+
+.btn-ghost {
+  min-height: 50px;
+  padding: 14px 18px;
+  border-radius: 15px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-card);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+  transition: background-color 0.18s ease, transform 0.15s ease;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--surface-muted);
+}
+
+.btn-ghost:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* ---------- Bouton d'enregistrement ---------- */
 .btn-sticky {
   width: 100%;
-  padding: 16px;
-  background: var(--primary);
+  min-height: 50px;
+  padding: 14px 20px;
+  background: linear-gradient(135deg, var(--brand-emerald) 0%, var(--brand-emerald-dark) 100%);
   border: none;
-  border-radius: 16px;
-  color: white;
+  border-radius: 15px;
+  color: #ffffff;
+  font-family: inherit;
   font-weight: 800;
-  font-size: 13px;
-  letter-spacing: 0.5px;
+  font-size: 14px;
+  letter-spacing: 0.01em;
   cursor: pointer;
-  box-shadow: var(--shadow-lg);
-  display: flex;
+  box-shadow: var(--shadow-cta);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  transition: all 0.2s ease;
-  margin-top: 10px;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.15s ease, box-shadow 0.2s ease, opacity 0.18s ease;
 }
 
 .btn-sticky:hover:not(:disabled) {
-  background: var(--primary-hover);
+  transform: translateY(-1px);
+}
+
+.btn-sticky:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .btn-sticky:disabled {
   background: #cbd5e1;
+  color: #475569;
   cursor: not-allowed;
   box-shadow: none;
 }
 
-/* SPINNERS & CHARGEMENT */
+/* ---------- Focus clavier ---------- */
+.back-btn:focus-visible,
+.save-btn-header:focus-visible,
+.btn-ghost:focus-visible,
+.profil-solde-card:focus-visible,
+.solde-recharge-action:focus-visible,
+.btn-sticky:focus-visible {
+  outline: 2px solid var(--brand-emerald);
+  outline-offset: 2px;
+}
+
+/* ---------- Chargement ---------- */
 .profil-loading {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: 100vh;
-  gap: 16px;
-  background: var(--bg-color);
+  min-height: 100vh;
+  min-height: 100dvh;
+  gap: 14px;
+  background: var(--surface-page);
   color: var(--text-muted);
   font-weight: 600;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .spinner-large {
   width: 36px;
   height: 36px;
-  border: 3px solid var(--border-color);
-  border-top-color: var(--primary);
+  border: 3px solid rgba(15, 23, 42, 0.08);
+  border-top-color: var(--brand-emerald);
   border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  animation: spin 0.75s linear infinite;
 }
 
 .spinner-small {
   width: 18px;
   height: 18px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: white;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
   border-radius: 50%;
   animation: spin 0.6s linear infinite;
 }
 
 @keyframes spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 360px) {
+  .profil-solde-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .solde-recharge-action {
+    justify-content: center;
+  }
+}
+
+@media (min-width: 900px) {
+  .profil-client-page {
+    background: #eceff3;
+  }
+}
+
+/* ---------- Mouvement réduit ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .profil-scroll-zone {
+    scroll-behavior: auto;
+  }
+
+  .profil-solde-card,
+  .btn-sticky,
+  .back-btn,
+  .field-box {
+    transition: none;
+  }
+
+  .spinner-large,
+  .spinner-small {
+    animation-duration: 1.6s;
+  }
 }
