@@ -7,6 +7,7 @@ import "mapbox-gl/dist/mapbox-gl.css";
 import { getDriverMarkerIcon, getDriverIconFacing } from "../../utils/driverIcons";
 
 const FORCE_OSM_FALLBACK = true;
+const FALLBACK_ACCESS_TOKEN = "pk.mambo.local-fallback";
 
 const MAPBOX_TOKEN = (
   process.env.REACT_APP_MAPBOX_TOKEN ||
@@ -16,7 +17,7 @@ const MAPBOX_TOKEN = (
 
 const MAP_STYLES = {
   streets: "mapbox://styles/mapbox/streets-v12",
-  voyager: "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json",
+  voyager: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
 };
 
 const OSM_RASTER_FALLBACK_STYLE = {
@@ -25,13 +26,12 @@ const OSM_RASTER_FALLBACK_STYLE = {
     osm: {
       type: "raster",
       tiles: [
-        "https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
-        "https://b.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
-        "https://c.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
         "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        "https://a.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png",
+        "https://b.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png",
       ],
       tileSize: 256,
-      attribution: "© OpenStreetMap © CARTO",
+      attribution: "© OpenStreetMap",
     },
   },
   layers: [
@@ -46,7 +46,7 @@ const OSM_RASTER_FALLBACK_STYLE = {
 };
 
 const DEFAULT_CENTER = [-4.03, 5.348];
-const PITCH = 65;
+const PITCH = 20;
 const SIDE_INSET = 40;
 const MANUAL_HOLD_MS = 12000;
 const ZOOM_TOLERANCE = 1.2;
@@ -413,6 +413,7 @@ export default function MapLibreInner({
   onUserMove = null,
   onDriverClick = null,
   onLandmarkClick = null,
+  onFatalMapError = null,
   routeColor = "#10b981",
   pitch = PITCH,
   mapStyleUrl = MAP_STYLES.streets,
@@ -426,6 +427,10 @@ export default function MapLibreInner({
   const landmarkMarkersRef = useRef(new Map());
   const fallbackLockedRef = useRef(FORCE_OSM_FALLBACK);
   const baseStyleLoadedRef = useRef(false);
+  const styleReadyRef = useRef(false);
+  const fatalErrorFiredRef = useRef(false);
+  const onFatalMapErrorRef = useRef(onFatalMapError);
+  onFatalMapErrorRef.current = onFatalMapError;
   const bottomInsetRef = useRef(bottomInset);
   bottomInsetRef.current = bottomInset;
 
@@ -518,14 +523,16 @@ export default function MapLibreInner({
     if (!containerRef.current || mapRef.current) return undefined;
 
     baseStyleLoadedRef.current = false;
+    styleReadyRef.current = false;
+    fatalErrorFiredRef.current = false;
     setMapError("");
 
     const useOsmDirectly =
       FORCE_OSM_FALLBACK || fallbackLockedRef.current || !MAPBOX_TOKEN;
 
-    if (!useOsmDirectly) {
-      mapboxgl.accessToken = MAPBOX_TOKEN;
-    }
+    mapboxgl.accessToken = useOsmDirectly
+      ? (MAPBOX_TOKEN || FALLBACK_ACCESS_TOKEN)
+      : MAPBOX_TOKEN;
 
     const startStyle = useOsmDirectly
       ? OSM_RASTER_FALLBACK_STYLE
@@ -537,11 +544,20 @@ export default function MapLibreInner({
       center: initialCenterRef.current,
       zoom: 15.2,
       pitch: effectivePitch,
-      maxPitch: 75,
+      maxPitch: 50,
       bearing: 0,
       antialias: true,
       attributionControl: false,
       collectResourceTiming: false,
+      transformRequest: (url) => {
+        if (
+          url.includes("events.mapbox.com") ||
+          (useOsmDirectly && url.includes("api.mapbox.com"))
+        ) {
+          return { url: "data:," };
+        }
+        return { url };
+      },
     });
 
     instance.addControl(new mapboxgl.NavigationControl({ visualizePitch: true }), "top-right");
@@ -556,6 +572,7 @@ export default function MapLibreInner({
 
     const onLoad = () => {
       baseStyleLoadedRef.current = true;
+      styleReadyRef.current = true;
       setMapError("");
       ensure3DBuildingsLayer(instance);
       instance.setPitch(effectivePitch);
@@ -568,6 +585,7 @@ export default function MapLibreInner({
     };
 
     const onStyleLoad = () => {
+      styleReadyRef.current = true;
       ensure3DBuildingsLayer(instance);
       instance.setPitch(effectivePitch);
       setStyleReady(true);
@@ -593,6 +611,14 @@ export default function MapLibreInner({
       const msg = String(err?.message || "");
       console.warn("[Map3D] erreur carte :", status || "", url || msg || "unknown");
 
+      if (/valid mapbox access token/i.test(msg)) {
+        mapboxgl.accessToken = FALLBACK_ACCESS_TOKEN;
+        if (!fatalErrorFiredRef.current && typeof onFatalMapErrorRef.current === "function") {
+          fatalErrorFiredRef.current = true;
+          onFatalMapErrorRef.current(msg);
+        }
+      }
+
       if (!baseStyleLoadedRef.current && !fallbackLockedRef.current) {
         const isStyleFailure =
           status === 401 ||
@@ -606,7 +632,7 @@ export default function MapLibreInner({
         }
       }
 
-      if (!styleReady) {
+      if (!styleReadyRef.current) {
         setMapError(msg || "Tuiles indisponibles (réseau/VPN)");
       }
     };
@@ -616,6 +642,10 @@ export default function MapLibreInner({
       ev.preventDefault();
       setMapError("Contexte WebGL interrompu");
       console.warn("[Map3D] contexte WebGL perdu : tentative de récupération");
+      if (!fatalErrorFiredRef.current && typeof onFatalMapErrorRef.current === "function") {
+        fatalErrorFiredRef.current = true;
+        onFatalMapErrorRef.current("webglcontextlost");
+      }
     };
     const onContextRestored = () => {
       if (!isAlive(instance)) return;
@@ -658,9 +688,10 @@ export default function MapLibreInner({
       instance.remove();
       mapRef.current = null;
       setMap(null);
+      styleReadyRef.current = false;
       setStyleReady(false);
     };
-  }, [effectivePitch, mapStyleUrl, syncMarkersAgainstPanelHeight, styleReady]);
+  }, [effectivePitch, mapStyleUrl, syncMarkersAgainstPanelHeight]);
 
   useEffect(() => {
     if (!isAlive(map)) return;
