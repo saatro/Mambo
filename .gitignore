@@ -71,3 +71,5 @@ signing/
 mambo-crash*.txt
 mambo-fatal.txt
 
+
+mambo-pid-crash.txt
